@@ -11,7 +11,7 @@ pub const ICONS: [&str; 4] = ["1", "2", "4", "3"];
 
 /// The picked icon (the first one if the setting is unknown).
 pub fn chosen() -> &'static str {
-    let saved = crate::store::settings_snapshot().icon;
+    let saved = crate::store::settings_snapshot().icon.clone();
     ICONS.iter().find(|i| **i == saved).copied().unwrap_or(ICONS[0])
 }
 
