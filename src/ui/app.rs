@@ -1503,7 +1503,7 @@ impl AppView {
                             div()
                                 .text_xs()
                                 .text_color(p.text3)
-                                .child(t("Videos you watch in RustTube then show in your YouTube history, and your phone and TV resume them where you stopped. The window uses its own empty profile, which is deleted afterwards.")),
+                                .child(t("Videos you watch in ShkarpetTube then show in your YouTube history, and your phone and TV resume them where you stopped. The window uses its own empty profile, which is deleted afterwards.")),
                         )
                         .child(
                             div()
@@ -1830,7 +1830,7 @@ impl AppView {
             self.history.remove(0);
         }
         self.forward.clear();
-        window.set_window_title(&format!("{} - RustTube", self.route.title()));
+        window.set_window_title(&format!("{} - ShkarpetTube", self.route.title()));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -1937,7 +1937,7 @@ impl AppView {
         if cx.global::<UiState>().fullscreen && !matches!(self.route, Route::Watch { .. } | Route::Shorts(_)) {
             exit_fullscreen(window, cx);
         }
-        window.set_window_title(&format!("{} - RustTube", self.route.title()));
+        window.set_window_title(&format!("{} - ShkarpetTube", self.route.title()));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -2230,7 +2230,7 @@ impl AppView {
                     self.page = build_page(&self.route.clone(), window, cx);
                 }
             }
-            window.set_window_title(&format!("{} - RustTube", self.route.title()));
+            window.set_window_title(&format!("{} - ShkarpetTube", self.route.title()));
             cx.notify();
         }
     }
@@ -2251,7 +2251,7 @@ impl AppView {
                     self.page = build_page(&self.route.clone(), window, cx);
                 }
             }
-            window.set_window_title(&format!("{} - RustTube", self.route.title()));
+            window.set_window_title(&format!("{} - ShkarpetTube", self.route.title()));
             cx.notify();
         }
     }
@@ -3701,7 +3701,7 @@ impl AppView {
         let size = rel.asset.as_ref().map(|a| a.size).filter(|s| *s > 0).map(|s| format!("{:.0} MB", s as f64 / 1_048_576.0));
         let version = rel
             .name
-            .trim_start_matches("RustTube")
+            .trim_start_matches("ShkarpetTube")
             .trim_start_matches("Stream Tube")
             .trim()
             .trim_start_matches('v')
@@ -3763,7 +3763,7 @@ impl AppView {
                     .child(icon("sparkles").size_3p5().text_color(white()))
                     .child(t("New version")),
             )
-            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(white()).child(format!("RustTube {version}")))
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(white()).child(format!("ShkarpetTube {version}")))
             .child(div().text_sm().text_color(hsla(0., 0., 1., 0.85)).child(meta.join("  ·  ")));
 
         let mut body = div().flex().flex_col().gap_4().p_6();
@@ -3821,7 +3821,7 @@ impl AppView {
                                 ),
                         ),
                     )
-                    .child(div().text_xs().text_color(p.text2).child(t("RustTube restarts by itself when it's done."))),
+                    .child(div().text_xs().text_color(p.text2).child(t("ShkarpetTube restarts by itself when it's done."))),
             );
             return div().flex().flex_col().child(hero).child(body).into_any_element();
         }
@@ -4208,7 +4208,7 @@ impl Render for AppView {
         if std::mem::take(&mut self.rebuild_page) {
             crate::ui::slot::clear_slot(cx);
             self.page = build_page(&self.route, window, cx);
-            window.set_window_title(&format!("{} - RustTube", self.route.title()));
+            window.set_window_title(&format!("{} - ShkarpetTube", self.route.title()));
         } else if std::mem::take(&mut self.reload_page) {
             // account changed: feeds that depend on it are rebuilt (the watch page keeps playing)
             if matches!(self.route, Route::Home | Route::Subscriptions | Route::Channels) {

@@ -15,9 +15,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Amit Sarkar
-AppPublisherURL=https://github.com/amitskr/RustTube
-AppSupportURL=https://github.com/amitskr/RustTube/issues
-AppUpdatesURL=https://github.com/amitskr/RustTube/releases
+AppPublisherURL=https://github.com/NosochekShkarpetkovych/RustTube
+AppSupportURL=https://github.com/NosochekShkarpetkovych/RustTube/issues
+AppUpdatesURL=https://github.com/NosochekShkarpetkovych/RustTube/releases
 ; per-user install: no admin prompt, and the in-app updater can replace files
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\{#AppName}

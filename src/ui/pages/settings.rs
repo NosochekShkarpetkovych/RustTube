@@ -194,7 +194,7 @@ impl SettingsPage {
 fn after_change(id: &str, window: &mut Window, cx: &mut App) {
     if id == "app-language" {
         crate::i18n::apply_component_locale();
-        window.set_window_title(&format!("{} - RustTube", t("Settings")));
+        window.set_window_title(&format!("{} - ShkarpetTube", t("Settings")));
     } else {
         apply_theme(Some(window), cx);
         crate::player::controller::apply_settings(cx);
@@ -560,7 +560,7 @@ impl SettingsPage {
                     div()
                         .text_sm()
                         .text_color(p.text)
-                        .child(t("These are built into RustTube, so they work without YouTube Premium and without signing in.")),
+                        .child(t("These are built into ShkarpetTube, so they work without YouTube Premium and without signing in.")),
                 )
         });
         card(cx)
@@ -568,7 +568,7 @@ impl SettingsPage {
             .child(row("Background play", "Keep playing when the window is minimized (off: pause, resume on restore)", switch("bgp", s.background_play, |s, v| s.background_play = v, cx), cx))
             .child(row(
                 "Independent tab playback",
-                "Play up to three tabs at once. Restart RustTube to apply.",
+                "Play up to three tabs at once. Restart ShkarpetTube to apply.",
                 switch("independent-tab-playback", s.independent_tab_playback, |s, v| s.independent_tab_playback = v, cx),
                 cx,
             ))
@@ -733,7 +733,7 @@ impl SettingsPage {
             ))
             .when(cfg!(windows), |card| card.child(row(
                 "Minimize to tray",
-                "Keep RustTube open in the Windows notification area when you minimize or close it",
+                "Keep ShkarpetTube open in the Windows notification area when you minimize or close it",
                 switch("minimize-to-tray", s.minimize_to_tray, |s, v| s.minimize_to_tray = v, cx),
                 cx,
             )))
@@ -1163,7 +1163,7 @@ impl SettingsPage {
         card(cx)
             .child(row(
                 "Playback client",
-                "Which YouTube app RustTube presents itself as to get video streams. Try another one if videos stop playing or fail to load.",
+                "Which YouTube app ShkarpetTube presents itself as to get video streams. Try another one if videos stop playing or fail to load.",
                 self.choice(
                     "sb2",
                     &[
@@ -1239,7 +1239,7 @@ impl SettingsPage {
                 "yt-dlp",
                 &match &self.ytdlp_version {
                     Some(v) => tf!("Installed ({0}). Downloads in every quality, with SponsorBlock chapters", v),
-                    None => t("Needed for downloads above 360p. RustTube can fetch it for you").into(),
+                    None => t("Needed for downloads above 360p. ShkarpetTube can fetch it for you").into(),
                 },
                 if let Some(f) = crate::downloads::ytdlp_fetch() {
                     fetch_progress("ytdlp-prog", f, cx)
@@ -1256,7 +1256,7 @@ impl SettingsPage {
                 "FFmpeg",
                 match self.ffmpeg_found {
                     Some(true) => "Installed. Joins the video and audio of downloads above 360p",
-                    Some(false) => "Needed to join video and audio above 360p. RustTube can fetch it for you",
+                    Some(false) => "Needed to join video and audio above 360p. ShkarpetTube can fetch it for you",
                     None => "",
                 },
                 if let Some(f) = crate::downloads::ffmpeg_fetch() {
@@ -1286,7 +1286,7 @@ impl SettingsPage {
                 card(cx)
                     .child(row(
                         "Import",
-                        "Takeout, NewPipe, FreeTube, OPML or RustTube backup",
+                        "Takeout, NewPipe, FreeTube, OPML or ShkarpetTube backup",
                         pill("imp", Some("upload"), "Choose file…", cx).on_click(|_, _, cx| {
                             let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Import".into()) });
                             cx.spawn(async move |cx| {

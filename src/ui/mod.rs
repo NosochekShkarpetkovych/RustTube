@@ -467,7 +467,7 @@ pub fn copy_text_to_clipboard(text: String, cx: &mut App) {
 pub const BRAND_PINK: u32 = 0xF0307E;
 pub const BRAND_VIOLET: u32 = 0x7A3CF5;
 
-/// The RustTube in-app brand logo (Rust text + orange Tube badge).
+/// The ShkarpetTube in-app brand logo (Rust text + orange Tube badge).
 /// Automatically adapts to dark and light mode.
 pub fn brand_logo(height: Pixels, cx: &App) -> Img {
     let p = pal(cx);
@@ -476,7 +476,7 @@ pub fn brand_logo(height: Pixels, cx: &App) -> Img {
     img(SharedString::from(asset)).h(height).w(width).flex_none()
 }
 
-/// The RustTube squircle app icon.
+/// The ShkarpetTube squircle app icon.
 pub fn app_icon(size: Pixels) -> Img {
     img(SharedString::from("brand/app-icon.png")).size(size).flex_none()
 }
@@ -486,7 +486,7 @@ pub fn logo(size: Pixels) -> Img {
     app_icon(size)
 }
 
-/// "RustTube" wordmark next to the logo.
+/// "ShkarpetTube" wordmark next to the logo.
 pub fn wordmark(cx: &App) -> Div {
     let p = pal(cx);
     div()

@@ -120,7 +120,7 @@ impl Read for RequestReader<'_> {
 }
 
 const FORM: &str = "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">\
-    <title>RustTube</title><main><h1>RustTube</h1><form method=post>\
+    <title>ShkarpetTube</title><main><h1>ShkarpetTube</h1><form method=post>\
     <label>YouTube link <input name=url type=url required></label> <button>Play</button></form></main>";
 
 fn reply(mut socket: TcpStream, token: &str, accept: impl FnOnce(Route) -> bool) -> std::io::Result<()> {
@@ -177,9 +177,9 @@ fn reply(mut socket: TcpStream, token: &str, accept: impl FnOnce(Route) -> bool)
                 return send(&mut socket, "400 Bad Request", "Enter a YouTube video link.");
             };
             if accept(route) {
-                send(&mut socket, "200 OK", &format!("{FORM}<p>Link sent to RustTube.</p>"))
+                send(&mut socket, "200 OK", &format!("{FORM}<p>Link sent to ShkarpetTube.</p>"))
             } else {
-                send(&mut socket, "503 Service Unavailable", "RustTube is busy.")
+                send(&mut socket, "503 Service Unavailable", "ShkarpetTube is busy.")
             }
         }
         _ => send(&mut socket, "405 Method Not Allowed", "Method not allowed"),

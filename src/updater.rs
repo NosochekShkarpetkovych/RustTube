@@ -8,9 +8,9 @@ use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const REPO: &str = "amitskr/RustTube";
+const REPO: &str = "NosochekShkarpetkovych/RustTube";
 const RELEASE_REPOS: [&str; 1] = [REPO];
-pub const RELEASES_PAGE: &str = "https://github.com/amitskr/RustTube/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/NosochekShkarpetkovych/RustTube/releases";
 
 #[derive(Clone, Debug)]
 pub struct Release {
@@ -182,7 +182,7 @@ pub fn check_now(manual: bool, cx: &mut App) {
             Ok(None) => {
                 set_status(Status::UpToDate, cx);
                 if manual {
-                    toast(cx, tf!("RustTube {0} is the latest version", current_version()));
+                    toast(cx, tf!("ShkarpetTube {0} is the latest version", current_version()));
                 }
             }
             Err(e) => {
@@ -397,7 +397,7 @@ mod tests {
         // another repository, or a name that is a path
         assert!(pick_asset(&[asset(&good, &format!("https://github.com/someone/else/releases/download/v1.0.0/{good}"))]).is_none());
         assert!(pick_asset(&[asset(&format!("..\\{good}"), &format!("https://github.com/{}/releases/download/v1.0.0/x", super::REPO))]).is_none());
-        // upstream repositories are rejected so updates only come from RustTube
+        // upstream repositories are rejected so updates only come from ShkarpetTube
         assert!(pick_asset(&[asset(&good, &format!("https://github.com/StreamTubeProject/Stream-Tube-Desktop/releases/download/v1.0.0/{good}"))]).is_none());
         assert!(pick_asset(&[asset(&good, &format!("https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/download/v1.0.0/{good}"))]).is_none());
     }
