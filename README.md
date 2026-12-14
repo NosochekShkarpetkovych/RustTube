@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.png" alt="RustTube" width="120">
+  <img src="assets/logo.png" alt="ShkarpetTube" width="120">
 </p>
 
-<h1 align="center">RustTube</h1>
+<h1 align="center">ShkarpetTube</h1>
 
 <p align="center">
   A native YouTube client for macOS, Windows and Linux, written in Rust.<br>
@@ -11,8 +11,8 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0078D6" alt="macOS, Windows and Linux">
-  <img src="https://img.shields.io/github/v/release/amitskr/RustTube?include_prereleases&sort=semver&label=release" alt="Latest release">
-  <a href="https://github.com/amitskr/RustTube/releases"><img src="https://img.shields.io/github/downloads/amitskr/RustTube/total?label=downloads&color=FF0033&cacheSeconds=3600" alt="Total downloads"></a>
+  <img src="https://img.shields.io/github/v/release/NosochekShkarpetkovych/RustTube?include_prereleases&sort=semver&label=release" alt="Latest release">
+  <a href="https://github.com/NosochekShkarpetkovych/RustTube/releases"><img src="https://img.shields.io/github/downloads/NosochekShkarpetkovych/RustTube/total?label=downloads&color=FF0033&cacheSeconds=3600" alt="Total downloads"></a>
   <img src="https://img.shields.io/badge/built%20with-Rust-B7410E" alt="Rust">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
 </p>
@@ -21,14 +21,31 @@
   <img src="docs/screenshots/home.png" alt="Home feed" width="900">
 </p>
 
+> **A personal fan fork.** ShkarpetTube is a fan fork of a fork, made for one person's own use.
+> It started from [amitskr/RustTube](https://github.com/amitskr/RustTube), which is a fork of
+> [Stream-Tube-Desktop](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop) by Avaneesh Inamdar.
+> The changes below were made with the help of AI. This is the final build: it isn't actively
+> maintained and comes with no support. If you want a project that is still being developed,
+> use one of the two originals.
+
 ## Why
 
-I wanted YouTube on my desktop without keeping a browser tab open, and without the
-ads, autoplaying junk and sponsor reads. The existing options were either Electron
-apps that eat a gigabyte of RAM or web frontends that break every other week.
-RustTube is a single native app: the UI is drawn on the GPU with
-[GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), and video
-goes through libmpv, so it starts fast and scrolls smoothly even with big feeds.
+The original project was written to watch YouTube on the desktop without keeping a browser tab
+open, and without ads, autoplaying junk and sponsor reads, and without a heavy Electron app.
+ShkarpetTube keeps that idea: it is a single native app, the UI is drawn on the GPU with
+[GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), and video goes through
+libmpv, so it starts fast and scrolls smoothly even with big feeds. This fork exists because
+I wanted a few extra things for myself.
+
+## What's different from the originals
+
+- **Its own name and look**: ShkarpetTube, with its own logo, wordmark and app icon, and a choice of logo style in the settings (the new one, the old one, the Rust one, or none).
+- **StopRU**: hides Russian-language videos, recognised by the letters ы, ъ, э and ё in the title or channel name (Bulgarian and Belarusian use some of them too, so those can be caught by mistake). It can also send YouTube "Not interested" or "Don't recommend channel" for them, a few seconds apart.
+- **Incognito mode**: masks the signed-in YouTube account and the connected browser session, and pauses writing history and searches. It is always off again after a restart.
+- **Like + comment button** under videos: likes the video and posts a comment picked from comment groups you write yourself (*Settings → Comments*). To keep it from becoming a spam tool, a video gets at most one comment from the app, the comment goes out a few seconds after the click, and there is no batch mode.
+- **Updates only from this repository's releases**: the in-app updater ignores release files from any other repository, including the originals.
+
+Everything else below comes from the originals.
 
 ## What it does
 
@@ -61,9 +78,9 @@ goes through libmpv, so it starts fast and scrolls smoothly even with big feeds.
 - Keeps playing when minimized, or pauses and resumes when you come back. On Windows, active video playback keeps the display awake.
 - Windows media controls can pause playback, resume it and move through the video queue.
 - Music: signed in, *Explore → Music* shows YouTube's music picks for your account, and each song plays on as its mix. Music mode, offered when a mix starts or from the player's note button, works like YouTube Music: a player bar along the bottom of every page and a *Now playing* view with the cover art or the video beside what plays next. The player bar has a volume slider, and the mouse wheel over the bar changes the volume.
-- On Windows, *Settings → General → Minimize to tray* keeps Stream Tube in the notification area when you minimize or close the window. Use the tray icon to reopen or quit the app.
+- On Windows, *Settings → General → Minimize to tray* keeps ShkarpetTube in the notification area when you minimize or close the window. Use the tray icon to reopen or quit the app.
 - Start *Cast over LAN* in Settings and open the temporary link on a phone on the same trusted network. If the desktop has more than one local address, choose the one on your phone's network. Paste a YouTube video link to play it on the desktop.
-- Turn on *Independent tab playback* and restart Stream Tube to play up to three tabs at once. Each tab keeps its own queue. Background tabs play audio, and a tab with a floating picture-in-picture window keeps showing video there.
+- Turn on *Independent tab playback* and restart ShkarpetTube to play up to three tabs at once. Each tab keeps its own queue. Background tabs play audio, and a tab with a floating picture-in-picture window keeps showing video there.
 - Live streams with live chat (Top chat or every message), and chatting when signed in
 - Shorts in a vertical player that moves to the next one by itself, or open them in the regular player. Shorts comments work like a video's: replies open as threads, and you can like, reply and post comments there too
 - Hold Space or press and hold the main video to play at 2x
@@ -98,11 +115,11 @@ goes through libmpv, so it starts fast and scrolls smoothly even with big feeds.
 
 **Your data stays yours**
 - Subscriptions can live locally. The feed is built by fetching each channel directly, no account needed
-- Sign in with your Google account to get your own Home feed, subscriptions, playlists, likes and subscribe button. RustTube opens youtube.com/activate in your default browser with the sign-in code already filled in, so you only pick your account and allow access. RustTube imports your YouTube watch history and recent searches automatically after sign-in
+- Sign in with your Google account to get your own Home feed, subscriptions, playlists, likes and subscribe button. ShkarpetTube opens youtube.com/activate in your default browser with the sign-in code already filled in, so you only pick your account and allow access. ShkarpetTube imports your YouTube watch history and recent searches automatically after sign-in
 - Sign in to YouTube to open Watch later, Liked videos and any account Favorites playlist from the sidebar. The local playlists are available in Library.
 - Signed in, a video that asks to confirm you're not a bot, or an age-restricted one, plays through YouTube's TV client as your account. Other videos start through the faster default client, and your views still reach the account. The JavaScript puzzles in YouTube's stream URLs are solved with the scripts from [yt-dlp/ejs](https://github.com/yt-dlp/ejs) in a built-in QuickJS engine, or in [Deno](https://deno.com) or [Node.js](https://nodejs.org) when one is installed, which is a few times faster
-- Videos you watch in RustTube and the positions you stop at go back to your YouTube account through the same sign-in, so other devices resume where you left off. If you prefer, connect a browser session instead under *Settings → General → YouTube watch history*: sign in with a fresh browser profile (Chrome, Edge, Brave or Chromium) that is deleted afterwards, or load a `cookies.txt` file
-- Your YouTube watch history refreshes in the background and when you return to RustTube
+- Videos you watch in ShkarpetTube and the positions you stop at go back to your YouTube account through the same sign-in, so other devices resume where you left off. If you prefer, connect a browser session instead under *Settings → General → YouTube watch history*: sign in with a fresh browser profile (Chrome, Edge, Brave or Chromium) that is deleted afterwards, or load a `cookies.txt` file
+- Your YouTube watch history refreshes in the background and when you return to ShkarpetTube
 - History, watch later, favourites and playlists are stored in a local SQLite database, and you can pause or clear history at any time
 - Import from YouTube Takeout, NewPipe, FreeTube or OPML. Export to NewPipe JSON, YouTube CSV, OPML or a full backup
 
@@ -136,21 +153,21 @@ goes through libmpv, so it starts fast and scrolls smoothly even with big feeds.
 
 ## Performance
 
-RustTube versus youtube.com in Microsoft Edge (clean profile, no extensions) on
+ShkarpetTube versus youtube.com in Microsoft Edge (clean profile, no extensions) on
 the same PC, playing the same video. Numbers are the working set of
 every process involved, after browsing a few pages.
 
-| | youtube.com in Edge | RustTube |
+| | youtube.com in Edge | ShkarpetTube |
 |---|---|---|
 | Processes | 11–12 | 1 |
 | RAM, idle on Home | 1,073 MB | **~405 MB** |
 | RAM, playing a video | 1,203 MB | **~565 MB** |
 
-RustTube uses less than half the RAM of the browser, and it stays flat as you
+ShkarpetTube uses less than half the RAM of the browser, and it stays flat as you
 browse: thumbnails are kept at the size they're drawn and the ones you've scrolled
 past are freed. While playing, part of the memory is a read-ahead buffer that keeps
 seeking instant. Turn on *Settings → Player → Hardware decoding* to decode video on
-the GPU like the browser does. Results depend on the video, resolution and hardware.
+the GPU like the browser does. Results depend on the video, resolution and hardware. The numbers were measured by the author of the upstream fork on their own build and have not been re-measured for ShkarpetTube.
 ## Screenshots
 
 <table>
@@ -177,8 +194,8 @@ the GPU like the browser does. Results depend on the video, resolution and hardw
 
 ## Install
 
-Get the latest build from the [Releases page](https://github.com/amitskr/RustTube/releases).
-If something doesn't work, please [open an issue](https://github.com/amitskr/RustTube/issues).
+Get the latest build from the [Releases page](https://github.com/NosochekShkarpetkovych/RustTube/releases).
+If something doesn't work, please [open an issue](https://github.com/NosochekShkarpetkovych/RustTube/issues).
 
 **macOS (Apple Silicon & Intel)**:
 1. Download `RustTube-<version>-macos.dmg`.
@@ -200,7 +217,7 @@ To run it without installing, choose *Extract All* on
 `RustTube-<version>-windows-x64.zip`, then open `rusttube.exe` in the extracted
 folder with `libmpv-2.dll` beside it. It doesn't need the Visual C++ runtime.
 After you extract a build with portable update support, use *Settings → About*
-for future updates. RustTube replaces the app files in that folder and
+for future updates. ShkarpetTube replaces the app files in that folder and
 restarts with the same settings and history.
 To keep settings, history and subscriptions in that folder too (for a USB drive,
 or moving between computers), put an empty `portable.txt` next to `streamtube.exe`:
@@ -251,13 +268,15 @@ and each file has a signed build provenance attestation that ties it to the work
 run that built it. With the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify RustTube-1.3.0-macos.dmg --repo amitskr/RustTube
+gh attestation verify RustTube-1.3.0-macos.dmg --repo NosochekShkarpetkovych/RustTube
 ```
 
 Check a download against those before running it. The in-app updater also checks
 the installer's SHA-256 before running it.
 
 ## Stream Tube for Android
+
+> The Android app in this repository is carried over unchanged from Stream Tube. ShkarpetTube doesn't publish Android builds, and the app's own updater checks the original project's releases, not this repository's.
 
 The `Android/StreamTube-Android/` directory contains the native Android app (version `1.2.0`, Android 8.0+ / API 26+), built with **Kotlin**, **Jetpack Compose (Material 3 + Material You)**, **Media3 (ExoPlayer)**, **Room**, and **NewPipeExtractor**. Download the signed **`StreamTube-Android-1.2.0.apk`** from the [Releases](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases) page.
 
@@ -300,7 +319,7 @@ Then:
 
 ```sh
 # Clone your fork
-git clone https://github.com/amitskr/RustTube.git
+git clone https://github.com/NosochekShkarpetkovych/RustTube.git
 cd RustTube
 
 # Build the release binary
@@ -357,16 +376,22 @@ src/
 
 - YouTube sometimes answers with "Sign in to confirm you're not a bot". Signing in
   inside the app avoids it; otherwise updating yt-dlp usually fixes it.
-- Supported across macOS (Apple Silicon & Intel), Windows 10/11 (x64), and Linux (x86_64).
+- Windows is the platform this fork is used and built on. The macOS and Linux packaging comes from the upstream projects and hasn't been tested for ShkarpetTube.
 
 ## Contributing
 
-Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build,
-what makes a PR easy to merge, and what won't be accepted.
+This fork is a final build and isn't maintained, so issues and pull requests will probably
+go unanswered. You are welcome to fork it and change whatever you like (the license allows
+it). See [CONTRIBUTING.md](CONTRIBUTING.md) and [Building](#building) for how to build it.
+For a version that is still developed, see the originals linked under Credits.
 
 ## Credits
 
-RustTube is a fork of [Stream-Tube-Desktop](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop) and leans on a lot of other people's work:
+ShkarpetTube is a fork of [amitskr/RustTube](https://github.com/amitskr/RustTube), which is itself a fork of
+[Stream-Tube-Desktop](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop) by Avaneesh Inamdar.
+Most of the code comes from their work, and this fork keeps the same MIT license. Thank you to both of them.
+
+ShkarpetTube also leans on a lot of other people's work:
 [mpv](https://mpv.io), [yt-dlp](https://github.com/yt-dlp/yt-dlp),
 [SponsorBlock](https://sponsor.ajay.app), [DeArrow](https://dearrow.ajay.app),
 [Return YouTube Dislike](https://returnyoutubedislike.com),
