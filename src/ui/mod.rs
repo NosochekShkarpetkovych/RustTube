@@ -467,11 +467,11 @@ pub fn copy_text_to_clipboard(text: String, cx: &mut App) {
 pub const BRAND_PINK: u32 = 0xF0307E;
 pub const BRAND_VIOLET: u32 = 0x7A3CF5;
 
-/// The ShkarpetTube in-app brand logo (Rust text + orange Tube badge).
+/// The ShkarpetTube in-app brand logo (sock icon + wordmark).
 /// Automatically adapts to dark and light mode.
 pub fn brand_logo(height: Pixels, cx: &App) -> Img {
     let p = pal(cx);
-    let width = height * 3.49;
+    let width = height * (410. / 72.);
     let asset = if p.dark { "brand/rusttube-dark.png" } else { "brand/rusttube-light.png" };
     img(SharedString::from(asset)).h(height).w(width).flex_none()
 }

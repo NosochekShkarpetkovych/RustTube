@@ -1335,8 +1335,7 @@ impl SettingsPage {
                     .items_center()
                     .gap_3()
                     .py_2()
-                    .child(crate::ui::app_icon(px(36.)))
-                    .child(crate::ui::brand_logo(px(22.), cx))
+                    .child(crate::ui::brand_logo(px(36.), cx))
                     .child(div().flex_1())
                     .child(div().text_sm().text_color(p.text2).child(tf!("Version {0}", env!("CARGO_PKG_VERSION")))),
             )
