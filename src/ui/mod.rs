@@ -470,10 +470,15 @@ pub const BRAND_VIOLET: u32 = 0x7A3CF5;
 /// The ShkarpetTube in-app brand logo (sock icon + wordmark).
 /// Automatically adapts to dark and light mode.
 pub fn brand_logo(height: Pixels, cx: &App) -> Img {
-    let p = pal(cx);
-    let width = height * (410. / 72.);
-    let asset = if p.dark { "brand/rusttube-dark.png" } else { "brand/rusttube-light.png" };
-    img(SharedString::from(asset)).h(height).w(width).flex_none()
+    let dark = pal(cx).dark;
+    let asset = match crate::store::settings_snapshot().logo.as_str() {
+        "old" => if dark { "brand/old-dark.png" } else { "brand/old-light.png" },
+        "rust" => if dark { "brand/rust-dark.png" } else { "brand/rust-light.png" },
+        "none" => "brand/blank.png",
+        _ => if dark { "brand/rusttube-dark.png" } else { "brand/rusttube-light.png" },
+    };
+    // only the height is set: the width follows the picture, so no empty space is left
+    img(SharedString::from(asset)).h(height).flex_none()
 }
 
 /// The ShkarpetTube squircle app icon.

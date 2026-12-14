@@ -965,5 +965,10 @@
   "Only for a channel with two such videos or Russian letters in its name. Channels you subscribe to are left alone.": "Only for a channel with two such videos or Russian letters in its name. Channels you subscribe to are left alone.",
   "Sent to YouTube": "Sent to YouTube",
   "Sent to your YouTube account": "Sent to your YouTube account",
-  "YouTube didn't accept it. Hidden only in this app": "YouTube didn't accept it. Hidden only in this app"
+  "YouTube didn't accept it. Hidden only in this app": "YouTube didn't accept it. Hidden only in this app",
+  "Logo": "Logo",
+  "Logo A": "Logo A",
+  "Logo B": "Logo B",
+  "RustTube": "RustTube",
+  "Empty": "Empty"
 }

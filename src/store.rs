@@ -86,6 +86,8 @@ pub struct Settings {
     pub hidden_videos: Vec<(String, String)>,
     /// hide videos whose title or channel name has the letters ы ъ э ё
     pub hide_russian: bool,
+    /// which wordmark the top bar shows: "new", "old", "rust" or "none"
+    pub logo: String,
     /// tell YouTube "Not interested" about such videos from the account feed
     pub stopru_not_interested: bool,
     /// tell YouTube "Don't recommend channel" about such channels
@@ -249,6 +251,7 @@ impl Default for Settings {
             blocked_channels: Vec::new(),
             hidden_videos: Vec::new(),
             hide_russian: false,
+            logo: "new".into(),
             stopru_not_interested: false,
             stopru_dont_recommend: false,
             history_enabled: true,

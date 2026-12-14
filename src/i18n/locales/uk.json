@@ -965,5 +965,10 @@
   "Only for a channel with two such videos or Russian letters in its name. Channels you subscribe to are left alone.": "Лише для каналу з двома такими відео або з російськими літерами в назві. Канали, на які ви підписані, не чіпає.",
   "Sent to YouTube": "Надіслано в YouTube",
   "Sent to your YouTube account": "Надіслано в акаунт YouTube",
-  "YouTube didn't accept it. Hidden only in this app": "YouTube не прийняв запит. Сховано лише в програмі"
+  "YouTube didn't accept it. Hidden only in this app": "YouTube не прийняв запит. Сховано лише в програмі",
+  "Logo": "Логотип",
+  "Logo A": "Логотип А",
+  "Logo B": "Логотип Б",
+  "RustTube": "RustTube",
+  "Empty": "Порожній"
 }

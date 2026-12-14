@@ -2996,11 +2996,11 @@ impl AppView {
                             .cursor_pointer()
                             .on_click(Self::open_route_click(Route::Home, cx))
                             .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
-                            .child(if roomy { crate::ui::brand_logo(px(36.), cx) } else { crate::ui::app_icon(px(32.)) }),
+                            .child(if roomy || store::settings_snapshot().logo == "none" { crate::ui::brand_logo(px(36.), cx) } else { crate::ui::app_icon(px(32.)) }),
                     ),
             )
             // Native caption hit testing must leave the controls clickable.
-            .child(drag_gap("drag-l").flex_1().min_w(px(8.)))
+            .child(drag_gap("drag-l").flex_none().w(px(16.)))
             .child(
                 div()
                     .relative()

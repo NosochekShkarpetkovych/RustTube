@@ -687,6 +687,7 @@ impl SettingsPage {
                 cx,
             ))
             .child(row("Theme", "", self.choice("theme", &[("dark".to_string(), "Dark"), ("light".to_string(), "Light"), ("system".to_string(), "System")], s.theme.clone(), |s, v| s.theme = v, cx), cx))
+            .child(row("Logo", "", self.choice("logo", &[("new".to_string(), "Logo A"), ("old".to_string(), "Logo B"), ("rust".to_string(), "RustTube"), ("none".to_string(), "Empty")], s.logo.clone(), |s, v| s.logo = v, cx), cx))
             .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
             .child(row("Start page", "", self.choice("start", &[("home".to_string(), "Home"), ("subscriptions".to_string(), "Subscriptions"), ("history".to_string(), "History")], s.start_page.clone(), |s, v| s.start_page = v, cx), cx))
             .child(row(

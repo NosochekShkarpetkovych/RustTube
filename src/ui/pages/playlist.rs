@@ -32,7 +32,12 @@ pub struct PlaylistPage {
     filter: Option<Entity<gpui_kit::component::input::InputState>>,
     /// 0 playlist order, 1 title, 2 longest, 3 shortest, 4 channel
     sort: u8,
+    /// how many rows are drawn; grows while scrolling (each drawn row holds a thumbnail)
+    shown_limit: usize,
 }
+
+/// Rows added to a playlist at a time.
+const ROWS_STEP: usize = 30;
 
 impl PlaylistPage {
     pub fn remote(id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -63,7 +68,6 @@ impl PlaylistPage {
                         this.videos = Load::Ready(p.videos);
                         this.continuation = p.continuation;
                         this.info = Some(p.info);
-                        this.start_loading_remaining(cx);
                     }
                     Err(e) => this.videos = Load::Error(e.to_string()),
                 }
@@ -128,6 +132,7 @@ impl PlaylistPage {
             authed: false,
             filter: None,
             sort: 0,
+            shown_limit: ROWS_STEP,
         }
     }
 
@@ -141,6 +146,11 @@ impl PlaylistPage {
             self.owner = Some(("You".into(), None));
             self.videos = Load::Ready(items);
         }
+    }
+
+    /// Search and sorting only make sense over the whole list.
+    fn needs_all(&self, cx: &App) -> bool {
+        self.sort != 0 || self.filter.as_ref().is_some_and(|f| !f.read(cx).value().trim().is_empty())
     }
 
     fn start_loading_remaining(&mut self, cx: &mut Context<Self>) {
@@ -170,7 +180,7 @@ impl PlaylistPage {
                             }
                             this.continuation = next_tok.clone();
                             // Pause while another page is on screen (e.g. Watch); rendering resumes it on Back.
-                            let more = next_tok.is_some() && crate::ui::app::is_current_page(cx.entity_id(), cx);
+                            let more = next_tok.is_some() && this.needs_all(cx) && crate::ui::app::is_current_page(cx.entity_id(), cx);
                             if !more {
                                 this.loading_more = false;
                             }
@@ -375,10 +385,14 @@ impl Render for PlaylistPage {
         }
         let p = pal(cx);
         let has_more = self.continuation.is_some();
-        if has_more && !self.loading_more {
-            if !self.load_failed {
-                cx.defer_in_entity(|this, cx| this.start_loading_remaining(cx));
-            } else if near_bottom(&self.scroll, 900.0) {
+        let loaded = self.videos.ready().map_or(0, |v| v.len());
+        let at_end = near_bottom(&self.scroll, 900.0);
+        if at_end && self.shown_limit < loaded {
+            self.shown_limit += ROWS_STEP;
+            cx.notify();
+        } else if has_more && !self.loading_more && (self.needs_all(cx) || (at_end && loaded > 0)) {
+            // after a failure, try again only when the person scrolls to the end
+            if !self.load_failed || at_end {
                 self.load_failed = false;
                 cx.defer_in_entity(|this, cx| this.start_loading_remaining(cx));
             }
@@ -443,7 +457,8 @@ impl Render for PlaylistPage {
             .child({
                 let total: u64 = videos.iter().filter_map(|v| v.duration_secs).sum();
                 let count = self.count_text.clone().unwrap_or_else(|| tf!("{0} videos", videos.len()));
-                let dur = if total >= 3600 { tf!("{0} h {1} min", total / 3600, (total % 3600) / 60) } else if total > 0 { tf!("{0} min", total / 60) } else { String::new() };
+                // a partly loaded list would show a wrong total
+                let dur = if has_more { String::new() } else if total >= 3600 { tf!("{0} h {1} min", total / 3600, (total % 3600) / 60) } else if total > 0 { tf!("{0} min", total / 60) } else { String::new() };
                 selectable_text("pl-meta", if dur.is_empty() { count } else { format!("{count}, {dur}") }).text_xs().text_color(p.text2)
             })
             .child(
@@ -528,6 +543,7 @@ impl Render for PlaylistPage {
                 for (k, label) in [(0u8, "Default"), (1, "Title"), (2, "Longest"), (3, "Shortest"), (4, "Channel")] {
                     bar = bar.child(chip(SharedString::from(format!("pl-sort-{k}")), t(label), sort == k, cx).on_click(cx.listener(move |this, _, _, cx| {
                         this.sort = k;
+                        this.shown_limit = ROWS_STEP;
                         cx.notify();
                     })));
                 }
@@ -542,7 +558,7 @@ impl Render for PlaylistPage {
                 let editable = local_id.is_some() || self.authed || account_favorites;
                 // saving to the list being shown makes no sense, so removing takes its place
                 let in_watch_later = self.is_watch_later();
-                for (i, v) in vs.iter().map(|(i, v)| (*i, v)) {
+                for (i, v) in vs.iter().take(self.shown_limit).map(|(i, v)| (*i, v)) {
                     let extra = if editable {
                         let (page, rid) = (cx.entity().downgrade(), v.id.clone());
                         let label = if in_watch_later { "Remove from Watch later" } else { "Remove from playlist" };

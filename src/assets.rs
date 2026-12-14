@@ -26,6 +26,21 @@ impl AssetSource for Assets {
         if path == "brand/rusttube-light.png" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/rusttube-light.png"))));
         }
+        if path == "brand/old-dark.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/old-dark.png"))));
+        }
+        if path == "brand/old-light.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/old-light.png"))));
+        }
+        if path == "brand/rust-dark.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/rust-dark.png"))));
+        }
+        if path == "brand/rust-light.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/rust-light.png"))));
+        }
+        if path == "brand/blank.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/blank.png"))));
+        }
         if path == "brand/app-icon.png" || path == "brand/logo.png" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.png"))));
         }
