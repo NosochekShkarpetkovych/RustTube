@@ -479,7 +479,7 @@ fn videos_only(page: Page) -> Page {
 /// The signed-in user's personal home feed (YouTube's own recommendations).
 pub fn home() -> Result<Page> {
     let r = tv_call("browse", json!({ "browseId": "FEwhat_to_watch" }))?;
-    Ok(videos(collect_items(&r)))
+    Ok(videos(feed_page(&r)))
 }
 
 /// Brings the account's recent searches (made on the phone, TV or web) into the
@@ -544,7 +544,18 @@ fn as_mixes(mut page: Page) -> Page {
 
 pub fn browse_continue(token: &str) -> Result<Page> {
     let r = tv_call("browse", json!({ "continuation": token }))?;
-    Ok(videos(collect_items(&r)))
+    Ok(videos(feed_page(&r)))
+}
+
+/// Like `collect_items`, and hands each card's feedback tokens ("Not interested",
+/// "Don't recommend channel") to the StopRU module.
+fn feed_page(r: &Value) -> Page {
+    let mut found = Vec::new();
+    let page = super::innertube::collect_items_with_video_nodes(r, |v, node| {
+        found.push(crate::stopru::Candidate::new(v, node));
+    });
+    crate::stopru::offer(found);
+    page
 }
 
 /// Pulls a "UC…" channel id out of base64 protobuf browse params.

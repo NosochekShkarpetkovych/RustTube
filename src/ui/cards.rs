@@ -290,10 +290,12 @@ fn video_menu_items_with(v: &VideoItem, save_to_watch_later: bool) -> Vec<MenuIt
             }
         });
         toast(cx, t("Video hidden. Manage in Settings → Content filters"));
+        send_feedback_to_youtube(&hid_id, crate::stopru::Kind::NotInterested, cx);
         cx.refresh_windows();
     }));
     if let Some(cid) = v.channel_id.clone() {
         let name = v.channel_name.clone();
+        let vid_id = v.id.clone();
         items.push(MenuItem::new("ban", t("Don't recommend channel"), move |_, cx| {
             let (cid, name) = (cid.clone(), name.clone());
             store::update_settings(|s| {
@@ -302,6 +304,7 @@ fn video_menu_items_with(v: &VideoItem, save_to_watch_later: bool) -> Vec<MenuIt
                 }
             });
             toast(cx, t("Channel blocked. Manage in Settings → Content filters"));
+            send_feedback_to_youtube(&vid_id, crate::stopru::Kind::DontRecommend, cx);
             cx.refresh_windows();
         }));
     }
@@ -1077,4 +1080,21 @@ pub fn grid_columns(avail: Pixels, min_card: f32, gap: Pixels) -> (usize, Pixels
     let cols = if cfg > 0 { cfg } else { (((w + gap) / (min_card + gap)).floor() as usize).clamp(1, 6) };
     let card = (w - gap * (cols as f32 - 1.0)) / cols as f32;
     (cols, px(card.floor() - 1.0))
+}
+
+/// Also tells the YouTube account about "Not interested" / "Don't recommend channel",
+/// when the video came from the account's feed (that is where YouTube gives the
+/// token for it). Says whether YouTube took it.
+fn send_feedback_to_youtube(video_id: &str, kind: crate::stopru::Kind, cx: &mut App) {
+    if !crate::api::auth::signed_in() {
+        return;
+    }
+    let Some(token) = crate::stopru::token_for(video_id, kind) else { return };
+    let ok = t("Sent to your YouTube account").to_string();
+    let failed = t("YouTube didn't accept it. Hidden only in this app").to_string();
+    cx.spawn(async move |cx| {
+        let res = blocking(move || crate::stopru::send(&token)).await;
+        let _ = cx.update(|cx| toast(cx, if res.is_ok() { ok } else { failed }));
+    })
+    .detach();
 }

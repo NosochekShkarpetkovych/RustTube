@@ -956,5 +956,14 @@
   "Turn off Incognito to post comments": "Выключите режим инкогнито, чтобы оставлять комментарии",
   "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube заблокировал анонимное воспроизведение этого видео. Выключите режим инкогнито, чтобы открыть его с вашим аккаунтом.",
   "Delete downloaded installer after update": "Delete downloaded installer after update",
-  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing"
+  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing",
+  "Hide Russian-language videos": "Скрывать русскоязычные видео",
+  "Hides videos whose title or channel name has the letters ы, ъ, э or ё.": "Скрывает видео, в названии или имени канала которых есть буквы ы, ъ, э или ё.",
+  "Tell YouTube “Not interested” about them": "Отправлять в YouTube «Не интересует» для таких видео",
+  "For videos in your account's Home feed, a few seconds apart.": "Для видео из главной ленты аккаунта, с паузами в несколько секунд.",
+  "Tell YouTube “Don't recommend channel” about them": "Отправлять в YouTube «Не рекомендовать канал» для таких каналов",
+  "Only for a channel with two such videos or Russian letters in its name. Channels you subscribe to are left alone.": "Только для канала с двумя такими видео или русскими буквами в названии. Каналы, на которые вы подписаны, не трогает.",
+  "Sent to YouTube": "Отправлено в YouTube",
+  "Sent to your YouTube account": "Отправлено в аккаунт YouTube",
+  "YouTube didn't accept it. Hidden only in this app": "YouTube не принял запрос. Скрыто только в приложении"
 }

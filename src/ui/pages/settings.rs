@@ -1083,6 +1083,15 @@ impl SettingsPage {
                     .child(row("Hide Explore / trending", "", switch("he", s.hide_explore, |s, v| s.hide_explore = v, cx), cx))
                     .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx)),
             )
+            .child({
+                let (ok, failed) = crate::stopru::counts();
+                let status = format!("{}: {} / {}", t("Sent to YouTube"), ok, failed);
+                card(cx)
+                    .child(row("Hide Russian-language videos", "Hides videos whose title or channel name has the letters ы, ъ, э or ё.", switch("hru", s.hide_russian, |s, v| s.hide_russian = v, cx), cx))
+                    .child(row("Tell YouTube “Not interested” about them", "For videos in your account's Home feed, a few seconds apart.", switch("sru1", s.stopru_not_interested, |s, v| s.stopru_not_interested = v, cx), cx))
+                    .child(row("Tell YouTube “Don't recommend channel” about them", "Only for a channel with two such videos or Russian letters in its name. Channels you subscribe to are left alone.", switch("sru2", s.stopru_dont_recommend, |s, v| s.stopru_dont_recommend = v, cx), cx))
+                    .child(row_text(&status, "", div(), cx))
+            })
             .child(
                 card(cx)
                     .child(row("Blocked keywords", "", div().border_b_1().border_color(p.border).w(px(280.)).child(Input::new(&self.keyword).appearance(false)), cx))

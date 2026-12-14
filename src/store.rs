@@ -84,6 +84,12 @@ pub struct Settings {
     pub blocked_channels: Vec<(String, String)>,
     /// (video_id, title) hidden via "Not interested"
     pub hidden_videos: Vec<(String, String)>,
+    /// hide videos whose title or channel name has the letters ы ъ э ё
+    pub hide_russian: bool,
+    /// tell YouTube "Not interested" about such videos from the account feed
+    pub stopru_not_interested: bool,
+    /// tell YouTube "Don't recommend channel" about such channels
+    pub stopru_dont_recommend: bool,
     // Privacy
     pub history_enabled: bool,
     pub search_history_enabled: bool,
@@ -242,6 +248,9 @@ impl Default for Settings {
             blocked_keywords: Vec::new(),
             blocked_channels: Vec::new(),
             hidden_videos: Vec::new(),
+            hide_russian: false,
+            stopru_not_interested: false,
+            stopru_dont_recommend: false,
             history_enabled: true,
             search_history_enabled: true,
             check_updates: true,
@@ -1627,6 +1636,9 @@ pub fn is_filtered(v: &VideoItem, s: &Settings) -> bool {
         return true;
     }
     if s.hidden_videos.iter().any(|(id, _)| id == &v.id) {
+        return true;
+    }
+    if s.hide_russian && crate::stopru::is_russian(v) {
         return true;
     }
     if let Some(cid) = &v.channel_id {

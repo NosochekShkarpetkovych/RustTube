@@ -956,5 +956,14 @@
   "Turn off Incognito to post comments": "コメントを投稿するにはシークレット モードをオフにしてください",
   "YouTube blocked anonymous playback for this video. Turn off Incognito to play it with your account.": "YouTube によりこの動画の匿名再生がブロックされました。アカウントで再生するにはシークレット モードをオフにしてください。",
   "Delete downloaded installer after update": "Delete downloaded installer after update",
-  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing"
+  "Frees disk space once the update finishes installing": "Frees disk space once the update finishes installing",
+  "Hide Russian-language videos": "Hide Russian-language videos",
+  "Hides videos whose title or channel name has the letters ы, ъ, э or ё.": "Hides videos whose title or channel name has the letters ы, ъ, э or ё.",
+  "Tell YouTube “Not interested” about them": "Tell YouTube “Not interested” about them",
+  "For videos in your account's Home feed, a few seconds apart.": "For videos in your account's Home feed, a few seconds apart.",
+  "Tell YouTube “Don't recommend channel” about them": "Tell YouTube “Don't recommend channel” about them",
+  "Only for a channel with two such videos or Russian letters in its name. Channels you subscribe to are left alone.": "Only for a channel with two such videos or Russian letters in its name. Channels you subscribe to are left alone.",
+  "Sent to YouTube": "Sent to YouTube",
+  "Sent to your YouTube account": "Sent to your YouTube account",
+  "YouTube didn't accept it. Hidden only in this app": "YouTube didn't accept it. Hidden only in this app"
 }
