@@ -13,6 +13,7 @@ enum Section {
     Tweaks,
     SponsorBlock,
     Content,
+    Comments,
     Subscriptions,
     Privacy,
     Network,
@@ -28,6 +29,7 @@ const SECTIONS: &[(Section, &str, &str)] = &[
     (Section::Tweaks, "Tweaks", "sliders-horizontal"),
     (Section::SponsorBlock, "SponsorBlock & DeArrow", "shield-check"),
     (Section::Content, "Content filters", "funnel"),
+    (Section::Comments, "Comments", "message-square"),
     (Section::Subscriptions, "Subscriptions", "tv"),
     (Section::Privacy, "Privacy", "lock"),
     (Section::Network, "Backend & network", "network"),
@@ -54,6 +56,9 @@ pub struct SettingsPage {
     /// SponsorBlock contribution stats for the private ID (None while loading)
     sb_stats: Option<Result<crate::api::services::SbUserInfo, String>>,
     sb_serial: u64,
+    /// text fields of the Comments section: "gl:<group>" letter, "gt:<group>" name,
+    /// "c:<group>:<comment>" a comment, "new:<group>" the box for a new comment
+    cm_inputs: std::collections::HashMap<String, (Entity<InputState>, Subscription, &'static str)>,
     _subs: Vec<Subscription>,
 }
 
@@ -132,12 +137,193 @@ impl SettingsPage {
             search,
             sb_stats: None,
             sb_serial: 0,
+            cm_inputs: std::collections::HashMap::new(),
             _subs: subs,
         };
         page.load_sb_stats(cx);
         page.check_tools(cx);
-        page.section = Section::General;
+        // "Comment settings…" in the Like + comment menu opens this section
+        page.section = if crate::quickcomment::take_settings_request() { Section::Comments } else { Section::General };
         page
+    }
+
+    /// Keeps one text field for every comment group and comment (made when it first shows).
+    fn sync_comment_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.section != Section::Comments && self.search.read(cx).value().trim().is_empty() {
+            return;
+        }
+        let data = crate::quickcomment::load();
+        let mut want: Vec<(String, String, &'static str)> = Vec::new();
+        for g in &data.groups {
+            want.push((format!("gl:{}", g.id), g.letter.clone(), "Letter"));
+            want.push((format!("gt:{}", g.id), g.title.clone(), "Group name, e.g. funny comments"));
+            want.push((format!("new:{}", g.id), String::new(), "Write a new comment and press Enter"));
+            for c in &g.comments {
+                want.push((format!("c:{}:{}", g.id, c.id), c.text.clone(), "Comment"));
+            }
+        }
+        self.cm_inputs.retain(|key, _| want.iter().any(|(k, _, _)| k == key));
+        for (key, value, placeholder) in want {
+            match self.cm_inputs.get(&key) {
+                Some((st, _, source)) => localize_placeholder(st, *source, window, cx),
+                None => {
+                    let st = cx.new(|cx| {
+                        let mut input = InputState::new(window, cx).placeholder(t(placeholder));
+                        input.set_value(value, window, cx);
+                        input
+                    });
+                    let field = key.clone();
+                    let sub = cx.subscribe_in(&st, window, move |_this: &mut Self, st, ev: &InputEvent, window, cx| {
+                        if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                            let text = st.read(cx).value().to_string();
+                            apply_comment_field(&field, &text, matches!(ev, InputEvent::PressEnter { .. }), st, window, cx);
+                        }
+                    });
+                    self.cm_inputs.insert(key, (st, sub, placeholder));
+                }
+            }
+        }
+    }
+
+    /// A bordered text field of the Comments section (its width is up to the caller).
+    fn cm_input(&self, key: &str, cx: &App) -> Div {
+        let p = pal(cx);
+        let d = div().min_w_0().px_3().py_1().rounded_lg().border_1().border_color(p.border).bg(p.bg);
+        match self.cm_inputs.get(key) {
+            Some((st, _, _)) => d.child(Input::new(st).appearance(false)),
+            None => d,
+        }
+    }
+
+    /// Settings → Comments: the groups of comments the "Like + comment" button picks from.
+    fn comments(&self, cx: &mut Context<Self>) -> Div {
+        use crate::quickcomment::{self as qc, Refusal};
+        let p = pal(cx);
+        let data = qc::load();
+        let mut col = div().flex().flex_col().gap_4();
+        col = col.child(
+            card(cx)
+                .child(row(
+                    "How the Like + comment button works",
+                    "It adds a like (it never removes one) and leaves one comment per video. The comment goes out 1–5 seconds after the click and at least 20 seconds after the previous one. The text is picked at random from all active groups.",
+                    div(),
+                    cx,
+                ))
+                .child(row(
+                    "Show the comment before sending",
+                    "The button puts the text in the comment box, so you can change it and send it yourself. Off: it is sent by itself.",
+                    comment_switch("qc-confirm", data.confirm_first, cx, |_, cx| {
+                        qc::update(|d| d.confirm_first = !d.confirm_first);
+                        cx.refresh_windows();
+                    }),
+                    cx,
+                )),
+        );
+        for g in data.groups.iter() {
+            let gid = g.id.clone();
+            let mut group = card(cx).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child(self.cm_input(&format!("gl:{}", g.id), cx).w(px(64.)).flex_none())
+                    .child(self.cm_input(&format!("gt:{}", g.id), cx).flex_1())
+                    .child(div().text_xs().text_color(p.text2).child(t(if g.enabled { "Active" } else { "Off" }).to_string()))
+                    .child(comment_switch(SharedString::from(format!("gon-{}", g.id)), g.enabled, cx, {
+                        let gid = gid.clone();
+                        move |_, cx| {
+                            let on = !qc::load().groups.iter().any(|x| x.id == gid && x.enabled);
+                            if qc::update(|d| d.set_enabled(&gid, on)).is_err() {
+                                toast(cx, t("At least one group has to stay active"));
+                            }
+                            cx.refresh_windows();
+                        }
+                    }))
+                    .child(
+                        pill(SharedString::from(format!("gdel-{}", g.id)), Some("trash-2"), "", cx).w_9().px_0().justify_center().on_click({
+                            let gid = gid.clone();
+                            let letter = g.letter.clone();
+                            let count = g.comments.len();
+                            move |_, _, cx| {
+                                let delete = {
+                                    let gid = gid.clone();
+                                    move |cx: &mut App| {
+                                        match qc::update(|d| d.delete_group(&gid)) {
+                                            Err(Refusal::LastActive) => toast(cx, t("At least one group has to stay active")),
+                                            Err(Refusal::LastGroup) => toast(cx, t("You can't delete the last group")),
+                                            _ => {}
+                                        }
+                                        cx.refresh_windows();
+                                    }
+                                };
+                                if count == 0 {
+                                    delete(cx);
+                                } else {
+                                    // a group with comments in it asks first
+                                    let action: std::sync::Arc<dyn Fn(&mut Window, &mut App)> = std::sync::Arc::new(move |_: &mut Window, cx: &mut App| delete(cx));
+                                    toast_with_action(cx, tf!("Delete group {0} and its {1} comments?", letter, count), Some((SharedString::from(t("Delete").to_string()), action)));
+                                }
+                            }
+                        }),
+                    ),
+            );
+            for c in g.comments.iter() {
+                let (gid2, cid) = (gid.clone(), c.id.clone());
+                group = group.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .py_2()
+                        .child(self.cm_input(&format!("c:{}:{}", g.id, c.id), cx).flex_1())
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("cdel-{}-{}", g.id, c.id)))
+                                .flex_none()
+                                .p_2()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .hover(move |st| st.bg(p.hover))
+                                .child(icon("x").size_4().text_color(p.text2))
+                                .on_click(move |_, _, cx| {
+                                    qc::update(|d| d.delete_comment(&gid2, &cid));
+                                    cx.refresh_windows();
+                                }),
+                        ),
+                );
+            }
+            let gid3 = gid.clone();
+            group = group.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .py_3()
+                    .child(self.cm_input(&format!("new:{}", g.id), cx).flex_1())
+                    .child(pill(SharedString::from(format!("cadd-{}", g.id)), Some("plus"), "Add", cx).on_click(cx.listener(move |this, _, window, cx| {
+                        let Some((st, _, _)) = this.cm_inputs.get(&format!("new:{gid3}")) else { return };
+                        let st = st.clone();
+                        let text = st.read(cx).value().to_string();
+                        if qc::update(|d| d.add_comment(&gid3, &text)) {
+                            st.update(cx, |i, cx| i.set_value("", window, cx));
+                            cx.notify();
+                        }
+                    }))),
+            );
+            if g.comments.is_empty() {
+                group = group.child(div().pb_3().text_xs().text_color(p.text2).child(t("No comments in this group yet").to_string()));
+            }
+            col = col.child(group);
+        }
+        col.child(div().flex().child(pill("qc-add-group", Some("plus"), "Add group", cx).on_click(|_, _, cx| {
+            qc::update(|d| {
+                d.add_group();
+            });
+            cx.refresh_windows();
+        })))
     }
 
     /// Looks for yt-dlp and FFmpeg (again after either was downloaded).
@@ -408,6 +594,86 @@ fn accent_swatches(cur: u32, cx: &App) -> Div {
         );
     }
     d
+}
+
+fn icon_picker(cx: &App) -> Div {
+    let p = pal(cx);
+    let cur = crate::ui::app_icon::chosen();
+    let mut d = div().flex().flex_none().items_center().gap_2();
+    for name in crate::ui::app_icon::ICONS {
+        let active = name == cur;
+        d = d.child(
+            div()
+                .id(SharedString::from(format!("app-icon-{name}")))
+                .p_1()
+                .rounded_lg()
+                .border_2()
+                .border_color(if active { p.text } else { hsla(0., 0., 0., 0.) })
+                .cursor_pointer()
+                .child(img(SharedString::from(format!("brand/icon-{name}.png"))).size(px(40.)))
+                .on_click(move |_, window, cx| {
+                    store::update_settings(|s| s.icon = name.to_string());
+                    after_change("icon", window, cx);
+                    crate::ui::app_icon::apply(cx);
+                }),
+        );
+    }
+    d
+}
+
+/// A switch for the Comments section (same look as `switch`, but it runs its own action).
+fn comment_switch(id: impl Into<ElementId>, on: bool, cx: &App, action: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+    let p = pal(cx);
+    div()
+        .id(id.into())
+        .flex_none()
+        .relative()
+        .w(px(40.))
+        .h(px(22.))
+        .rounded_full()
+        .cursor_pointer()
+        .bg(if on { p.accent } else { p.hover })
+        .child(div().absolute().top(px(3.)).left(if on { px(21.) } else { px(3.) }).size(px(16.)).rounded_full().bg(white()))
+        .on_click(move |_, window, cx| action(window, cx))
+}
+
+/// Saves a text field of the Comments section when it loses focus or Enter is pressed.
+fn apply_comment_field(key: &str, value: &str, enter: bool, st: &Entity<InputState>, window: &mut Window, cx: &mut Context<SettingsPage>) {
+    use crate::quickcomment as qc;
+    let mut parts = key.splitn(3, ':');
+    let kind = parts.next().unwrap_or("");
+    let group = parts.next().unwrap_or("").to_string();
+    let comment = parts.next().unwrap_or("").to_string();
+    match kind {
+        "gl" => {
+            qc::update(|d| d.set_letter(&group, value));
+            let kept = qc::load().groups.iter().find(|g| g.id == group).map(|g| g.letter.clone()).unwrap_or_default();
+            if kept != value {
+                st.update(cx, |i, cx| i.set_value(kept, window, cx));
+            }
+        }
+        "gt" => qc::update(|d| d.set_title(&group, value)),
+        "c" => {
+            if qc::update(|d| d.edit_comment(&group, &comment, value)) {
+                if enter {
+                    toast(cx, t("Saved"));
+                }
+            } else {
+                // an empty comment isn't kept: the old text comes back (delete it with the cross)
+                let old = qc::load().groups.iter().find(|g| g.id == group).and_then(|g| g.comments.iter().find(|c| c.id == comment)).map(|c| c.text.clone());
+                if let Some(old) = old {
+                    st.update(cx, |i, cx| i.set_value(old, window, cx));
+                }
+            }
+        }
+        "new" => {
+            if enter && qc::update(|d| d.add_comment(&group, value)) {
+                st.update(cx, |i, cx| i.set_value("", window, cx));
+                cx.notify();
+            }
+        }
+        _ => {}
+    }
 }
 
 fn text_field(st: &Entity<InputState>, w: f32, cx: &App) -> impl IntoElement {
@@ -688,6 +954,7 @@ impl SettingsPage {
             ))
             .child(row("Theme", "", self.choice("theme", &[("dark".to_string(), "Dark"), ("light".to_string(), "Light"), ("system".to_string(), "System")], s.theme.clone(), |s, v| s.theme = v, cx), cx))
             .child(row("Logo", "", self.choice("logo", &[("new".to_string(), "Logo A"), ("old".to_string(), "Logo B"), ("rust".to_string(), "RustTube"), ("none".to_string(), "Empty")], s.logo.clone(), |s, v| s.logo = v, cx), cx))
+            .child(row("App icon", "", icon_picker(cx), cx))
             .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
             .child(row("Start page", "", self.choice("start", &[("home".to_string(), "Home"), ("subscriptions".to_string(), "Subscriptions"), ("history".to_string(), "History")], s.start_page.clone(), |s, v| s.start_page = v, cx), cx))
             .child(row(
@@ -1405,6 +1672,7 @@ impl Render for SettingsPage {
         for (_, source, input) in &self.inputs {
             localize_placeholder(input, source, window, cx);
         }
+        self.sync_comment_inputs(window, cx);
         let tools_gen = crate::downloads::tools_generation();
         if tools_gen != self.tools_gen {
             // a tool finished downloading: show it as installed without a reload
@@ -1461,6 +1729,7 @@ impl Render for SettingsPage {
             Section::Tweaks => this.tweaks(cx),
             Section::SponsorBlock => this.sponsorblock(cx),
             Section::Content => this.content(cx),
+            Section::Comments => this.comments(cx),
             Section::Subscriptions => this.subscriptions(cx),
             Section::Privacy => this.privacy(cx),
             Section::Network => this.network(cx),
@@ -1498,6 +1767,7 @@ impl Render for SettingsPage {
             Section::Tweaks => self.tweaks(cx),
             Section::SponsorBlock => self.sponsorblock(cx),
             Section::Content => self.content(cx),
+            Section::Comments => self.comments(cx),
             Section::Subscriptions => self.subscriptions(cx),
             Section::Privacy => self.privacy(cx),
             Section::Network => self.network(cx),

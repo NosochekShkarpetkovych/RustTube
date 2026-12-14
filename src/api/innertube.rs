@@ -1498,11 +1498,39 @@ pub(crate) fn account_comments(token: &str) -> Result<CommentPage> {
     if let Some(account) = super::web::session_identity() {
         if let Ok(response) = super::web::web_call_for_session(&account, "next", json!({ "continuation": token })) {
             let mut page = parse_comments(&response);
+            // the box may sit somewhere else than the header the parser expects
+            if page.create_params.is_none() {
+                page.create_params = find(&response, "commentSimpleboxRenderer").and_then(create_comment_params);
+            }
+            if page.create_params.is_none() {
+                write_comments_debug(&response);
+            }
             page.account = Some(account);
             return Ok(page);
         }
     }
     comments(token)
+}
+
+/// Why there is no "Write a comment" box: saved to comments_debug.json in the data
+/// folder. Long strings (tokens, addresses) are cut out.
+fn write_comments_debug(r: &Value) {
+    fn redact(v: &Value) -> Value {
+        match v {
+            Value::String(s) if s.chars().count() > 40 => Value::String("<cut>".into()),
+            Value::Array(a) => Value::Array(a.iter().map(redact).collect()),
+            Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), redact(v))).collect()),
+            other => other.clone(),
+        }
+    }
+    // only the first page of comments carries the header
+    let Some(header) = find(r, "commentsHeaderRenderer") else { return };
+    let report = json!({
+        "tracking": r.pointer("/responseContext/serviceTrackingParams").map(redact),
+        "createRenderer": header.get("createRenderer").map(redact),
+    });
+    let text = serde_json::to_string_pretty(&report).unwrap_or_default();
+    let _ = std::fs::write(crate::store::data_dir().join("comments_debug.json"), text);
 }
 
 pub(crate) fn post_comment(account: &std::sync::Arc<()>, params: &str, text: &str) -> Result<()> {

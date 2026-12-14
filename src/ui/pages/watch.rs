@@ -913,6 +913,54 @@ impl WatchPage {
                                         d.child(div().mx_4().mt_1().h(px(2.)).rounded_full().bg(p.text3).child(div().h_full().w(relative(r)).bg(p.text)))
                                     }),
                             )
+                            .child({
+                                // "Like + comment": a quiet button in the same style as the like pill;
+                                // the arrow beside it picks the active comment groups
+                                let quick_id = w.id.clone();
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .h_9()
+                                    .rounded_full()
+                                    .bg(p.chip)
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.text)
+                                    .child(
+                                        div()
+                                            .id("w-quick")
+                                            .flex()
+                                            .items_center()
+                                            .h_full()
+                                            .gap_2()
+                                            .pl_4()
+                                            .pr_3()
+                                            .rounded_l_full()
+                                            .cursor_pointer()
+                                            .hover(move |st| st.bg(p.hover))
+                                            .active(move |st| st.bg(p.pressed()))
+                                            .child(icon("message-square").size_4().text_color(p.text))
+                                            .child(translate("Like + comment").to_string())
+                                            .on_click(cx.listener(move |this, _, window, cx| this.quick_like_comment(quick_id.clone(), window, cx))),
+                                    )
+                                    .child(div().w(px(1.)).h_6().bg(p.border))
+                                    .child(
+                                        div()
+                                            .id("w-quick-groups")
+                                            .flex()
+                                            .items_center()
+                                            .h_full()
+                                            .px_2()
+                                            .rounded_r_full()
+                                            .cursor_pointer()
+                                            .hover(move |st| st.bg(p.hover))
+                                            .active(move |st| st.bg(p.pressed()))
+                                            .child(icon("chevron-down").size_4().text_color(p.text))
+                                            .on_click(move |ev, window, cx| {
+                                                open_menu(ev.position(), quick_comment_menu(), window, cx);
+                                            }),
+                                    )
+                            })
                             .child(pill("w-share", Some("share-2"), "Share", cx).on_click(move |_, _, cx| {
                                 copy_to_clipboard(format!("https://youtu.be/{share_id}"), cx)
                             }))
@@ -1054,6 +1102,98 @@ impl WatchPage {
         cx.notify();
     }
 
+    /// The "Like + comment" button. It only ever ADDS a like, and leaves at most one
+    /// comment per video (see src/quickcomment.rs for the rules). One click, one video.
+    fn quick_like_comment(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::quickcomment as qc;
+        if crate::incognito::active() {
+            toast(cx, translate("Turn off Incognito to like or comment"));
+            return;
+        }
+        if !crate::api::auth::signed_in() {
+            toast(cx, translate("Sign in to your account to like and comment"));
+            return;
+        }
+        // the like: never taken back
+        if store::rating(&id) != 1 {
+            set_rating(&id, 1, cx);
+            self.rating_pop = (1, self.rating_pop.1 + 1);
+            cx.notify();
+        }
+        // the comment: only once per video
+        if qc::load().already_commented(&id) {
+            toast(cx, translate("This video already has your comment, so only the like was added"));
+            return;
+        }
+        let params = self.comments.as_ref().and_then(Load::ready).and_then(|page| page.create_params.clone());
+        let (Some(account), Some(params)) = (self.comment_account(), params) else {
+            toast(cx, translate("Comments aren't ready for this video, so only the like was added"));
+            return;
+        };
+        let Some(text) = qc::load().pick(rand::random::<u32>() as usize) else {
+            toast(cx, translate("No comments to send. Add some in Settings → Comments"));
+            return;
+        };
+        if qc::load().confirm_first {
+            // the text goes into the comment box, where it can be changed before sending
+            self.compose_comment(None, params, window, cx);
+            if let Some(draft) = self.comment_draft.as_ref() {
+                draft.input.update(cx, |input, cx| input.set_value(text, window, cx));
+            }
+            return;
+        }
+        match qc::begin() {
+            Ok(()) => {}
+            Err(qc::Wait::Busy) => {
+                toast(cx, translate("A comment is being sent. Wait a moment"));
+                return;
+            }
+            Err(qc::Wait::Cooldown(seconds)) => {
+                toast(cx, tf!("Wait {0} s before the next comment", seconds));
+                return;
+            }
+        }
+        // remembered right away, so a second click can't send another one
+        qc::update(|d| d.mark_commented(&id));
+        let delay = qc::delay_for(rand::random::<u64>());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let result = if crate::api::web::is_current_session(&account) {
+                let (account, params, text) = (account.clone(), params.clone(), text.clone());
+                blocking(move || innertube::post_comment(&account, &params, &text)).await
+            } else {
+                Err(anyhow::anyhow!("the account changed"))
+            };
+            let sent = result.is_ok();
+            qc::finish(sent);
+            if !sent {
+                qc::update(|d| d.unmark_commented(&id));
+            }
+            let shown: String = text.chars().take(60).collect();
+            let shown = if text.chars().count() > 60 { format!("{shown}…") } else { shown };
+            let _ = cx.update(|cx| {
+                toast(cx, if sent { tf!("Comment posted: “{0}”", shown) } else { translate("Couldn't post the comment").to_string() });
+            });
+            if sent {
+                let _ = this.update(cx, |this, cx| {
+                    if this.id == id {
+                        let page = this.comments.as_ref().and_then(Load::ready);
+                        let sorted = page.and_then(|page| page.sort_new_token.clone());
+                        let initial = this.info.ready().and_then(|info| info.comments_token.clone());
+                        this.comment_sort_new = sorted.is_some();
+                        let token = sorted.or(initial);
+                        this.replies.clear();
+                        if let Some(token) = token {
+                            this.load_comments(token, false, cx);
+                        }
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     fn submit_comment(&mut self, cx: &mut Context<Self>) {
         let Some(draft) = self.comment_draft.as_mut().filter(|draft| !draft.sending) else { return };
         if !crate::api::web::is_current_session(&draft.account) { return; }
@@ -1072,6 +1212,10 @@ impl WatchPage {
                 match result {
                     Ok(()) => {
                         this.comment_draft = None;
+                        if parent.is_none() {
+                            let video = this.id.clone();
+                            crate::quickcomment::update(|d| d.mark_commented(&video));
+                        }
                         let page = this.comments.as_ref().and_then(Load::ready);
                         let sorted = page.and_then(|page| page.sort_new_token.clone());
                         let initial = this.info.ready().and_then(|info| info.comments_token.clone());
@@ -1372,6 +1516,9 @@ impl WatchPage {
             col = col.child(pill("comment-compose", Some("message-square"), "Write a comment", cx).on_click(
                 cx.listener(move |this, _, window, cx| this.compose_comment(None, params.clone(), window, cx)),
             ));
+        } else if self.comment_account().is_some() {
+            col = col.child(pill("comment-reconnect", Some("circle-user"), "Reconnect to post comments", cx)
+                .on_click(|_, _, cx| crate::ui::app::open_web_sign_in(cx)));
         } else if self.comment_account().is_none() && crate::api::web::connected() {
             if let Some(token) = w.comments_token.clone() {
                 col = col.child(pill("comment-reload", Some("refresh-cw"), "Reload comments", cx)
@@ -2256,6 +2403,32 @@ fn vote_count(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+/// The arrow beside "Like + comment": switch comment groups on and off, or open their settings.
+fn quick_comment_menu() -> Vec<crate::ui::app::MenuItem> {
+    use crate::ui::app::MenuItem;
+    let mut items: Vec<MenuItem> = crate::quickcomment::load()
+        .groups
+        .iter()
+        .map(|g| {
+            let group_id = g.id.clone();
+            MenuItem::new("message-square", crate::quickcomment::Data::label(g), move |_, cx| {
+                let on = !crate::quickcomment::load().groups.iter().any(|g| g.id == group_id && g.enabled);
+                if crate::quickcomment::update(|d| d.set_enabled(&group_id, on)).is_err() {
+                    toast(cx, translate("At least one group has to stay active"));
+                }
+            })
+            .checked(g.enabled)
+        })
+        .collect();
+    let mut settings = MenuItem::new("settings", translate("Comment settings…"), |window, cx| {
+        crate::quickcomment::request_settings();
+        navigate(Route::Settings, window, cx);
+    });
+    settings.divider = true;
+    items.push(settings);
+    items
 }
 
 /// Likes / dislikes a video locally and on the signed-in account.

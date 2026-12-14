@@ -5,6 +5,16 @@
 //! embedded as icon resources 101.. (see assets/streamtube.rc).
 use gpui_kit::*;
 
+/// The icons the user can pick, in resource order (101, 102, 103, 104).
+/// "1" is the YouTube logo, the main (default) icon.
+pub const ICONS: [&str; 4] = ["1", "2", "4", "3"];
+
+/// The picked icon (the first one if the setting is unknown).
+pub fn chosen() -> &'static str {
+    let saved = crate::store::settings_snapshot().icon;
+    ICONS.iter().find(|i| **i == saved).copied().unwrap_or(ICONS[0])
+}
+
 /// Accent colours with a ready-made icon, in resource order (101, 102, ...).
 pub const ACCENTS: [u32; 7] = [0xFF0033, 0xF0307E, 0xAB47BC, 0x3EA6FF, 0x00BFA5, 0x2BA640, 0xFFA000];
 /// The brand colour: its icon is the original logo.
@@ -87,13 +97,14 @@ pub fn logo_svg(accent: u32) -> String {
 
 /// Applies the icon for the current accent everywhere outside the app's own UI.
 pub fn apply(cx: &mut App) {
+    #[cfg(not(windows))]
     let accent = icon_accent(crate::store::settings_snapshot().accent);
     #[cfg(windows)]
     {
         for w in cx.windows() {
-            let _ = w.update(cx, |_, window, _| set_window_icon(window, accent));
+            let _ = w.update(cx, |_, window, _| set_window_icon(window));
         }
-        update_shortcuts(accent);
+        update_shortcuts();
     }
     #[cfg(target_os = "linux")]
     {
@@ -103,12 +114,13 @@ pub fn apply(cx: &mut App) {
 }
 
 #[cfg(windows)]
-fn resource_id(accent: u32) -> u16 {
-    ACCENTS.iter().position(|a| *a == accent).map(|i| 101 + i as u16).unwrap_or(1)
+fn resource_id() -> u16 {
+    let picked = chosen();
+    ICONS.iter().position(|i| *i == picked).map(|i| 101 + i as u16).unwrap_or(1)
 }
 
 #[cfg(windows)]
-pub fn set_window_icon(window: &Window, accent: u32) {
+pub fn set_window_icon(window: &Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     #[link(name = "user32")]
     unsafe extern "system" {
@@ -126,7 +138,7 @@ pub fn set_window_icon(window: &Window, accent: u32) {
     const SM_CXSMICON: i32 = 49;
     let Ok(h) = HasWindowHandle::window_handle(window) else { return };
     let RawWindowHandle::Win32(w) = h.as_raw() else { return };
-    let id = resource_id(accent) as usize as *const u16; // MAKEINTRESOURCE
+    let id = resource_id() as usize as *const u16; // MAKEINTRESOURCE
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
         let big_size = GetSystemMetrics(SM_CXICON).max(32);
@@ -144,17 +156,17 @@ pub fn set_window_icon(window: &Window, accent: u32) {
 
 /// Points the app's shortcuts (desktop, Start menu, taskbar pin) at the matching icon.
 #[cfg(windows)]
-fn update_shortcuts(accent: u32) {
+fn update_shortcuts() {
     let Ok(exe) = std::env::current_exe() else { return };
     // an update reinstalls the shortcuts with the default icon, so the version and
     // the exe's timestamp are part of what "already done" means
     let built = std::fs::metadata(&exe).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
     let exe = exe.display().to_string();
-    let key = format!("{exe}|{accent:06x}|{}|{built}", env!("CARGO_PKG_VERSION"));
+    let key = format!("{exe}|{}|{}|{built}", chosen(), env!("CARGO_PKG_VERSION"));
     if crate::store::kv_get("shortcut_icon").as_deref() == Some(key.as_str()) {
         return;
     }
-    let id = resource_id(accent);
+    let id = resource_id();
     std::thread::spawn(move || {
         // .lnk files are COM objects; PowerShell's WScript.Shell edits them simply
         let script = format!(

@@ -41,6 +41,18 @@ impl AssetSource for Assets {
         if path == "brand/blank.png" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/blank.png"))));
         }
+        if path == "brand/icon-1.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/icon-1.png"))));
+        }
+        if path == "brand/icon-2.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/icon-2.png"))));
+        }
+        if path == "brand/icon-4.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/icon-4.png"))));
+        }
+        if path == "brand/icon-3.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/icon-3.png"))));
+        }
         if path == "brand/app-icon.png" || path == "brand/logo.png" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.png"))));
         }

@@ -1881,6 +1881,8 @@ impl PlayerView {
                     .flex_none()
                     .items_center()
                     .group("vol")
+                    // the wheel over the volume icon or slider: 5% louder / quieter per notch
+                    .on_scroll(|ev, _, cx| crate::ui::music::scroll_volume(ev, cx))
                     .on_hover(cx.listener(|this, h: &bool, _, cx| {
                         if this.vol_hover != *h {
                             this.vol_hover = *h;

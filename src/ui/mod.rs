@@ -483,7 +483,8 @@ pub fn brand_logo(height: Pixels, cx: &App) -> Img {
 
 /// The ShkarpetTube squircle app icon.
 pub fn app_icon(size: Pixels) -> Img {
-    img(SharedString::from("brand/app-icon.png")).size(size).flex_none()
+    let asset = format!("brand/icon-{}.png", app_icon::chosen());
+    img(SharedString::from(asset)).size(size).flex_none()
 }
 
 /// App logo icon.

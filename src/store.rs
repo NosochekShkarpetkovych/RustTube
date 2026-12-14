@@ -88,6 +88,8 @@ pub struct Settings {
     pub hide_russian: bool,
     /// which wordmark the top bar shows: "new", "old", "rust" or "none"
     pub logo: String,
+    /// which app icon to use: "1" (YouTube, default), "2", "4" or "3"
+    pub icon: String,
     /// tell YouTube "Not interested" about such videos from the account feed
     pub stopru_not_interested: bool,
     /// tell YouTube "Don't recommend channel" about such channels
@@ -252,6 +254,7 @@ impl Default for Settings {
             hidden_videos: Vec::new(),
             hide_russian: false,
             logo: "new".into(),
+            icon: "1".into(),
             stopru_not_interested: false,
             stopru_dont_recommend: false,
             history_enabled: true,
