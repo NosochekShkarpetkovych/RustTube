@@ -2282,6 +2282,32 @@ mod live_chat_parse_tests {
     }
 
     #[test]
+    fn chat_continuation_scans_past_unknown_entries_and_accepts_invalidation_tokens() {
+        let renderer = json!({
+            "continuations": [
+                { "unknownContinuationData": { "continuation": "not-a-chat-token" } },
+                { "invalidationContinuationData": { "continuation": "valid-next", "timeoutMs": 2400 } }
+            ]
+        });
+        assert_eq!(
+            chat_continuation(&renderer, &["reloadContinuationData", "invalidationContinuationData"]),
+            Some(("valid-next".into(), 2400))
+        );
+    }
+
+    #[test]
+    fn replay_token_accepts_replay_continuation_after_an_unrecognized_entry() {
+        let renderer = json!({
+            "isReplay": true,
+            "continuations": [
+                { "unknownContinuationData": { "continuation": "wrong" } },
+                { "liveChatReplayContinuationData": { "continuation": "replay-valid" } }
+            ]
+        });
+        assert_eq!(live_chat_replay_token(&renderer, false).as_deref(), Some("replay-valid"));
+    }
+
+    #[test]
     fn replay_token_is_only_exposed_for_replay_renderers() {
         let renderer = json!({
             "isReplay": true,
