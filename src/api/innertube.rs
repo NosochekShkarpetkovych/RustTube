@@ -1245,6 +1245,43 @@ pub fn watch_page(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
     Ok(w)
 }
 
+fn live_chat_replay_token(renderer: &Value, is_live: bool) -> Option<String> {
+    let is_replay = renderer.get("isReplay").and_then(Value::as_bool).unwrap_or(!is_live);
+    if !is_replay {
+        return None;
+    }
+    renderer
+        .pointer("/continuations/0/reloadContinuationData/continuation")
+        .or_else(|| renderer.pointer("/continuations/0/liveChatReplayContinuationData/continuation"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn live_chat_tokens(renderer: &Value, is_live: bool) -> Option<(String, String)> {
+    let is_replay = renderer.get("isReplay").and_then(Value::as_bool).unwrap_or(!is_live);
+    if is_replay {
+        return None;
+    }
+    // Only the main token works on its own; the two views differ by one flag.
+    let first = renderer.pointer("/continuations/0/reloadContinuationData/continuation")
+        .and_then(Value::as_str)
+        .map(str::to_string)?;
+    let menu: Vec<String> = renderer
+        .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter()
+                .filter_map(|item| item.pointer("/continuation/reloadContinuationData/continuation").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    match (menu.first(), menu.get(1)) {
+        (Some(top), Some(all)) => Some((top.clone(), all.clone())),
+        _ => Some((first.clone(), first.replacen("ggEMCAQY", "ggEMCAEY", 1))),
+    }
+}
+
 pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
     let mut body = json!({ "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true });
     if let Some(p) = playlist_id {
@@ -1349,37 +1386,9 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
             w.comments_sort = (tok(0), tok(1));
         }
     }
-    if let Some(replay) = find(&r, "liveChatRenderer").filter(|lc| lc.get("isReplay").and_then(Value::as_bool).unwrap_or(!w.is_live)) {
-        w.live_chat_replay = replay
-            .pointer("/continuations/0/reloadContinuationData/continuation")
-            .or_else(|| replay.pointer("/continuations/0/liveChatReplayContinuationData/continuation"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
-    }
-    if let Some(lc) = find(&r, "liveChatRenderer").filter(|lc| !lc.get("isReplay").and_then(Value::as_bool).unwrap_or(!w.is_live)) {
-        // Only the main token works on its own; "Top chat" and "Live chat" differ
-        // by one flag inside it (field 1 = 4 for top, 1 for everything).
-        let first = lc.pointer("/continuations/0/reloadContinuationData/continuation").and_then(Value::as_str).map(str::to_string);
-        // The header's view selector carries a ready token for each view ("Top chat",
-        // then "Live chat"); the flag edit below is only for when it is missing.
-        let menu: Vec<String> = lc
-            .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|i| i.pointer("/continuation/reloadContinuationData/continuation").and_then(Value::as_str))
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let (top, all) = match (menu.first(), menu.get(1)) {
-            (Some(t), Some(a)) => (Some(t.clone()), Some(a.clone())),
-            _ => (first.clone(), first.map(|t| t.replacen("ggEMCAQY", "ggEMCAEY", 1))),
-        };
-        if let (Some(t), Some(a)) = (top, all) {
-            w.live_chat = Some((t, a));
-        }
+    if let Some(live_chat) = find(&r, "liveChatRenderer") {
+        w.live_chat_replay = live_chat_replay_token(live_chat, w.is_live);
+        w.live_chat = live_chat_tokens(live_chat, w.is_live);
     }
     if let Some(cnt) = find(&results, "commentsEntryPointHeaderRenderer") {
         w.comment_count_text = opt_text(cnt.get("commentCount"));
@@ -2206,6 +2215,27 @@ pub fn live_chat(token: &str) -> Result<ChatBatch> {
 #[cfg(test)]
 mod live_chat_parse_tests {
     use super::*;
+
+    #[test]
+    fn live_stream_tokens_split_top_chat_and_all_messages() {
+        let renderer = json!({
+            "continuations": [{ "reloadContinuationData": { "continuation": "0ofMyAN0ggEMCAQYAA" } }]
+        });
+        let tokens = live_chat_tokens(&renderer, true).unwrap();
+        assert_eq!(tokens.0, "0ofMyAN0ggEMCAQYAA");
+        assert_eq!(tokens.1, "0ofMyAN0ggEMCAEYAA");
+        assert!(live_chat_replay_token(&renderer, true).is_none());
+    }
+
+    #[test]
+    fn replay_token_is_only_exposed_for_replay_renderers() {
+        let renderer = json!({
+            "isReplay": true,
+            "continuations": [{ "liveChatReplayContinuationData": { "continuation": "replay-token" } }]
+        });
+        assert!(live_chat_tokens(&renderer, false).is_none());
+        assert_eq!(live_chat_replay_token(&renderer, false).as_deref(), Some("replay-token"));
+    }
 
     #[test]
     fn live_chat_parses_text_paid_messages_roles_and_continuation() {
