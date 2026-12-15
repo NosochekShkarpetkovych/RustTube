@@ -2129,16 +2129,7 @@ fn chat_message(item: &Value) -> Option<ChatMessage> {
     })
 }
 
-/// One poll of a recorded stream's live-chat replay. `player_offset_ms` is the
-/// current playback position, so YouTube can return the messages around that point.
-pub fn live_chat_replay(token: &str, player_offset_ms: u64) -> Result<ChatBatch> {
-    let r = call(
-        "live_chat/get_live_chat_replay",
-        json!({
-            "continuation": token,
-            "currentPlayerState": { "playerOffsetMs": player_offset_ms.to_string() },
-        }),
-    )?;
+fn parse_live_chat_replay_response(r: &Value) -> Result<ChatBatch> {
     let c = r.pointer("/continuationContents/liveChatContinuation").ok_or_else(|| anyhow!("chat replay is unavailable"))?;
     let mut batch = ChatBatch { timeout_ms: 1000, ..Default::default() };
     for action in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
@@ -2161,32 +2152,119 @@ pub fn live_chat_replay(token: &str, player_offset_ms: u64) -> Result<ChatBatch>
     Ok(batch)
 }
 
-/// One poll of a live chat. Reading needs no account.
-pub fn live_chat(token: &str) -> Result<ChatBatch> {
-    let r = call("live_chat/get_live_chat", json!({ "continuation": token }))?;
+/// One poll of a recorded stream's live-chat replay. player_offset_ms is the current playback position.
+pub fn live_chat_replay(token: &str, player_offset_ms: u64) -> Result<ChatBatch> {
+    let r = call(
+        "live_chat/get_live_chat_replay",
+        json!({
+            "continuation": token,
+            "currentPlayerState": { "playerOffsetMs": player_offset_ms.to_string() },
+        }),
+    )?;
+    parse_live_chat_replay_response(&r)
+}
+
+fn parse_live_chat_response(r: &Value) -> Result<ChatBatch> {
     let c = r.pointer("/continuationContents/liveChatContinuation").ok_or_else(|| anyhow!("chat has ended"))?;
     let mut batch = ChatBatch { timeout_ms: 5000, ..Default::default() };
-    for a in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
-        if let Some(m) = a.pointer("/addChatItemAction/item").and_then(chat_message) {
-            batch.messages.push(m);
+    for action in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(message) = action.pointer("/addChatItemAction/item").and_then(chat_message) {
+            batch.messages.push(message);
         }
-        // a moderator removed a message, or everything by one author
+        // A moderator removed a message, or everything by one author.
         for path in ["/removeChatItemAction/targetItemId", "/markChatItemAsDeletedAction/targetItemId"] {
-            if let Some(id) = a.pointer(path).and_then(Value::as_str) {
+            if let Some(id) = action.pointer(path).and_then(Value::as_str) {
                 batch.removed.push(id.to_string());
             }
         }
         for path in ["/removeChatItemByAuthorAction/externalChannelId", "/markChatItemsByAuthorAsDeletedAction/externalChannelId"] {
-            if let Some(id) = a.pointer(path).and_then(Value::as_str) {
+            if let Some(id) = action.pointer(path).and_then(Value::as_str) {
                 batch.removed_authors.push(id.to_string());
             }
         }
     }
-    if let Some(next) = c.pointer("/continuations/0").and_then(Value::as_object).and_then(|o| o.values().next()) {
+    let continuation = c.pointer("/continuations/0");
+    let next = continuation.and_then(|entry| {
+        ["timedContinuationData", "invalidationContinuationData", "reloadContinuationData"]
+            .iter()
+            .find_map(|key| entry.get(*key))
+            .or_else(|| entry.as_object().and_then(|object| object.values().next()))
+    });
+    if let Some(next) = next {
         batch.next = next.get("continuation").and_then(Value::as_str).map(str::to_string);
         batch.timeout_ms = next.get("timeoutMs").and_then(Value::as_u64).unwrap_or(5000);
     }
     Ok(batch)
+}
+
+/// One poll of a live chat. Reading needs no account.
+pub fn live_chat(token: &str) -> Result<ChatBatch> {
+    let r = call("live_chat/get_live_chat", json!({ "continuation": token }))?;
+    parse_live_chat_response(&r)
+}
+
+#[cfg(test)]
+mod live_chat_parse_tests {
+    use super::*;
+
+    #[test]
+    fn live_chat_parses_text_paid_messages_roles_and_continuation() {
+        let response = json!({
+            "continuationContents": { "liveChatContinuation": {
+                "continuations": [{ "timedContinuationData": { "continuation": "next1", "timeoutMs": 3000 } }],
+                "actions": [
+                    { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+                        "id": "a",
+                        "authorName": { "simpleText": "Mod" },
+                        "message": { "runs": [
+                            { "text": "hi " },
+                            { "emoji": { "emojiId": "😀" } },
+                            { "emoji": { "isCustomEmoji": true, "shortcuts": [":yt:"] } }
+                        ] },
+                        "authorBadges": [{ "liveChatAuthorBadgeRenderer": { "icon": { "iconType": "MODERATOR" } } }]
+                    } } } },
+                    { "addChatItemAction": { "item": { "liveChatPaidMessageRenderer": {
+                        "id": "b",
+                        "authorName": { "simpleText": "Fan" },
+                        "purchaseAmountText": { "simpleText": "$5.00" },
+                        "message": { "runs": [{ "text": "great stream" }] }
+                    } } } },
+                    { "addChatItemAction": { "item": { "liveChatViewerEngagementMessageRenderer": { "id": "c" } } } }
+                ]
+            } }
+        });
+        let batch = parse_live_chat_response(&response).unwrap();
+        assert_eq!(batch.messages.len(), 2);
+        assert_eq!(batch.messages[0].text, "hi 😀:yt:");
+        assert_eq!(batch.messages[0].role, ChatRole::Moderator);
+        assert_eq!(batch.messages[1].paid.as_deref(), Some("$5.00"));
+        assert_eq!(batch.next.as_deref(), Some("next1"));
+        assert_eq!(batch.timeout_ms, 3000);
+    }
+
+    #[test]
+    fn replay_chat_parses_nested_actions_and_replay_continuation() {
+        let response = json!({
+            "continuationContents": { "liveChatContinuation": {
+                "actions": [{ "replayChatItemAction": { "actions": [
+                    { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+                        "id": "r1",
+                        "authorName": { "simpleText": "Viewer" },
+                        "message": { "runs": [{ "text": "hello from the replay" }] }
+                    } } } }
+                ] } }],
+                "continuations": [{ "liveChatReplayContinuationData": {
+                    "continuation": "replay-next",
+                    "timeoutMs": 1200
+                } }]
+            } }
+        });
+        let batch = parse_live_chat_replay_response(&response).unwrap();
+        assert_eq!(batch.messages.len(), 1);
+        assert_eq!(batch.messages[0].text, "hello from the replay");
+        assert_eq!(batch.next.as_deref(), Some("replay-next"));
+        assert_eq!(batch.timeout_ms, 1200);
+    }
 }
 
 #[cfg(test)]
