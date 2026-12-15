@@ -1056,6 +1056,17 @@ impl SettingsPage {
                 switch("toolbar-edit-mode", s.toolbar_edit_mode, |s, v| s.toolbar_edit_mode = v, cx),
                 cx,
             ))
+            .child(
+                card(cx)
+                    .child(div().pb_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(t("Top bar controls").to_string()))
+                    .child(row("Show Back button in the top bar", "", switch("sback", s.show_back_button, |s, v| s.show_back_button = v, cx), cx))
+                    .child(row("Show Forward button in the top bar", "", switch("sfwd", s.show_forward_button, |s, v| s.show_forward_button = v, cx), cx))
+                    .child(row("Show Refresh button in the top bar", "", switch("srefresh", s.show_refresh_button, |s, v| s.show_refresh_button = v, cx), cx))
+                    .child(row("Show the “+” (new tab) button in the top bar", "", switch("snt", s.show_new_tab_button, |s, v| s.show_new_tab_button = v, cx), cx))
+                    .child(row("Show Downloads button in the top bar", "", switch("sdl", s.show_download_button, |s, v| s.show_download_button = v, cx), cx))
+                    .child(row("Settings button in the top bar", "", switch("sit", s.settings_in_topbar, |s, v| s.settings_in_topbar = v, cx), cx))
+                    .child(row("Settings entry in the left sidebar", "Keep this on if you also hide the top-bar settings button", switch("sside", s.show_sidebar_settings_button, |s, v| s.show_sidebar_settings_button = v, cx), cx))
+            )
             .when(cfg!(windows), |card| card.child(row(
                 "Minimize to tray",
                 "Keep ShkarpetTube open in the Windows notification area when you minimize or close it",
@@ -1431,14 +1442,7 @@ impl SettingsPage {
                     .child(row("Hide channel avatars", "", switch("ha", s.hide_channel_avatars, |s, v| s.hide_channel_avatars = v, cx), cx))
                     .child(row("Hide chapters", "", switch("hch", s.hide_chapters, |s, v| s.hide_chapters = v, cx), cx))
                     .child(row("Hide Explore / trending", "", switch("he", s.hide_explore, |s, v| s.hide_explore = v, cx), cx))
-                    .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx))
-                    .child(row("Show Back button in the top bar", "", switch("sback", s.show_back_button, |s, v| s.show_back_button = v, cx), cx))
-                    .child(row("Show Forward button in the top bar", "", switch("sfwd", s.show_forward_button, |s, v| s.show_forward_button = v, cx), cx))
-                    .child(row("Show Refresh button in the top bar", "", switch("srefresh", s.show_refresh_button, |s, v| s.show_refresh_button = v, cx), cx))
-                    .child(row("Show the “+” (new tab) button in the top bar", "", switch("snt", s.show_new_tab_button, |s, v| s.show_new_tab_button = v, cx), cx))
-                    .child(row("Show Downloads button in the top bar", "", switch("sdl", s.show_download_button, |s, v| s.show_download_button = v, cx), cx))
-                    .child(row("Settings button in the top bar", "", switch("sit", s.settings_in_topbar, |s, v| s.settings_in_topbar = v, cx), cx))
-                    .child(row("Settings entry in the left sidebar", "Keep this on if you also hide the top-bar settings button", switch("sside", s.show_sidebar_settings_button, |s, v| s.show_sidebar_settings_button = v, cx), cx)),
+                    .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx)),
             )
             .child({
                 let (ok, failed) = crate::stopru::counts();
