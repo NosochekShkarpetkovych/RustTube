@@ -1040,5 +1040,6 @@
    "The field grows into available space up to this limit": "Поле розширюється в межах доступного простору, але не перевищує це значення",
    "Caption style presets": "Пресети оформлення субтитрів",
    "Edit top bar layout": "Редагувати верхню панель",
+   "Top bar controls": "Кнопки верхньої панелі",
    "When enabled, drag top-bar controls onto one another to reorder them. Turn it off when finished.": "Коли ввімкнено, перетягуйте кнопки верхньої панелі одна на одну, щоб змінити їхній порядок. Після завершення вимкніть режим."
 }
