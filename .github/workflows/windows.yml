@@ -26,9 +26,9 @@ env:
   # its SHA-256, so a release always ships the same, known libmpv
   MPV_URL: https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-dev-x86_64-20261111-git-bcde6b93cc.7z
   MPV_SHA256: 273c079b11ea5575822f972756f4c9a71149a5c10130353abeb8586738938452
-  # libmpv links against vulkan-1.dll, which PCs without a Vulkan GPU driver
-  # (e.g. Intel HD 4000) don't have; the app ships the Khronos loader, built
-  # here from a pinned tag, and loads it only when Windows has none
+  # libmpv links against vulkan-1.dll, which PCs without a Vulkan GPU
+  # driver (e.g. Intel HD 4000) don't have; the app ships the Khronos loader,
+  # built here from a pinned tag, and loads it only when Windows has none
   VULKAN_LOADER_TAG: v1.3.296
 
 jobs:
@@ -46,7 +46,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Test
-        run: cargo test --release --locked
+        run: cargo test --locked
 
       - name: Get libmpv
         if: inputs.package
@@ -59,6 +59,7 @@ jobs:
           7z e -y mpv.7z libmpv-2.dll -othird_party/mpv | Out-Null
           Get-Item third_party/mpv/libmpv-2.dll
 
+      # libmpv must load with only the bundled loader, as on a PC without a Vulkan driver
       - name: Build the Vulkan loader
         if: inputs.package
         shell: pwsh
@@ -73,7 +74,7 @@ jobs:
           Copy-Item $dll.FullName third_party/vulkan/vulkan-1.dll
           Copy-Item vulkan-loader/LICENSE.txt third_party/vulkan/LICENSE.txt
 
-      # libmpv must load with only the bundled loader, as on a PC without a Vulkan driver
+      # libmpv must load with the bundled Vulkan loader, as on a PC without a Vulkan driver
       - name: Check libmpv loads with the bundled Vulkan loader
         if: inputs.package
         shell: pwsh
