@@ -1045,9 +1045,9 @@ impl SettingsPage {
                 cx,
             ))
             .child(row(
-                "Maximum search field width",
-                "The field grows into available space up to this limit",
-                self.choice("search-width", &[(640u32, "640 px"), (800, "800 px"), (960, "960 px"), (1120, "1120 px"), (1280, "1280 px"), (1440, "1440 px")], s.search_max_width, |s, v| s.search_max_width = v, cx),
+                "Search field width (5 presets)",
+                "The field expands to the selected maximum, but never beyond the space available in the top bar",
+                self.choice("search-width", &[(640u32, "Compact · 640 px"), (880, "Small · 880 px"), (1120, "Medium · 1120 px"), (1360, "Large · 1360 px"), (1600, "Maximum · 1600 px")], s.search_max_width, |s, v| s.search_max_width = v, cx),
                 cx,
             ))
             .child(row(
