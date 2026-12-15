@@ -21,6 +21,25 @@ pub(super) fn wrap(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
+    wrap_inner(bar, search, window, cx, false)
+}
+
+pub(super) fn wrap_sidebar(
+    bar: Stateful<Div>,
+    search: Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    wrap_inner(bar, search, window, cx, true)
+}
+
+fn wrap_inner(
+    bar: Stateful<Div>,
+    search: Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+    fill_height: bool,
+) -> Div {
     let gesture = window
         .use_state(cx, |_, _| Rc::new(Cell::new(Gesture::Idle)))
         .read(cx)
@@ -97,6 +116,7 @@ pub(super) fn wrap(
     div()
         .relative()
         .flex_none()
+        .when(fill_height, |d| d.h_full())
         .child(motion.absolute())
         .child(bar)
         .child(buttons.absolute().inset_0())
