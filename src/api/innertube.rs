@@ -2321,7 +2321,10 @@ mod live_chat_parse_tests {
     fn live_chat_parses_text_paid_messages_roles_and_continuation() {
         let response = json!({
             "continuationContents": { "liveChatContinuation": {
-                "continuations": [{ "timedContinuationData": { "continuation": "next1", "timeoutMs": 3000 } }],
+                "continuations": [
+                    { "unknownContinuationData": { "continuation": "ignore-me" } },
+                    { "timedContinuationData": { "continuation": "next1", "timeoutMs": 3000 } }
+                ],
                 "actions": [
                     { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
                         "id": "a",
@@ -2363,10 +2366,13 @@ mod live_chat_parse_tests {
                         "message": { "runs": [{ "text": "hello from the replay" }] }
                     } } } }
                 ] } }],
-                "continuations": [{ "liveChatReplayContinuationData": {
-                    "continuation": "replay-next",
-                    "timeoutMs": 1200
-                } }]
+                "continuations": [
+                    { "unknownContinuationData": { "continuation": "ignore-me" } },
+                    { "liveChatReplayContinuationData": {
+                        "continuation": "replay-next",
+                        "timeoutMs": 1200
+                    } }
+                ]
             } }
         });
         let batch = parse_live_chat_replay_response(&response).unwrap();
