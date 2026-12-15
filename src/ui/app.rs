@@ -2996,9 +2996,10 @@ impl AppView {
         let wide = width >= rem * 56.;
         let edit_mode = bar_settings.toolbar_edit_mode;
 
-        let mut left_items: Vec<(String, AnyElement)> = Vec::new();
+        let mut left_items: Vec<(String, bool, AnyElement)> = Vec::new();
         left_items.push((
             "menu".into(),
+            true,
             icon_button("menu", "menu", cx).on_click(cx.listener(|this, _, window, cx| {
                 if this.menu_is_drawer(window) {
                     this.drawer_open ^= true;
@@ -3010,42 +3011,55 @@ impl AppView {
                 cx.refresh_windows();
             })).into_any_element(),
         ));
-        if bar_settings.show_back_button {
-            left_items.push((
-                "back".into(),
+        left_items.push((
+            "back".into(),
+            bar_settings.show_back_button,
+            appear(
+                "back-wrap",
+                bar_settings.show_back_button,
                 icon_button("back", "arrow-left", cx)
                     .when(!can_back, |d| d.opacity(0.35))
-                    .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
-                    .into_any_element(),
-            ));
-        }
-        if bar_settings.show_forward_button {
-            left_items.push((
-                "forward".into(),
+                    .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+            ).into_any_element(),
+        ));
+        left_items.push((
+            "forward".into(),
+            bar_settings.show_forward_button,
+            appear(
+                "forward-wrap",
+                bar_settings.show_forward_button,
                 icon_button("forward", "arrow-right", cx)
                     .when(!can_forward, |d| d.opacity(0.35))
-                    .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx)))
-                    .into_any_element(),
-            ));
-        }
-        if roomy && bar_settings.show_refresh_button {
+                    .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
+            ).into_any_element(),
+        ));
+        if roomy {
             left_items.push((
                 "refresh".into(),
-                icon_button("refresh", "rotate-cw", cx)
-                    .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx)))
-                    .into_any_element(),
+                bar_settings.show_refresh_button,
+                appear(
+                    "refresh-wrap",
+                    bar_settings.show_refresh_button,
+                    icon_button("refresh", "rotate-cw", cx)
+                        .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
+                ).into_any_element(),
             ));
         }
-        if roomy && bar_settings.show_new_tab_button {
+        if roomy {
             left_items.push((
                 "new-tab".into(),
-                icon_button("new-tab", "plus", cx)
-                    .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx)))
-                    .into_any_element(),
+                bar_settings.show_new_tab_button,
+                appear(
+                    "new-tab-wrap",
+                    bar_settings.show_new_tab_button,
+                    icon_button("new-tab", "plus", cx)
+                        .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                ).into_any_element(),
             ));
         }
         left_items.push((
             "logo".into(),
+            true,
             div()
                 .id("logo")
                 .flex()
@@ -3057,31 +3071,35 @@ impl AppView {
                 .child(if roomy || bar_settings.logo == "none" { crate::ui::brand_logo(px(36.), cx) } else { crate::ui::app_icon(px(32.)) })
                 .into_any_element(),
         ));
-        left_items.sort_by_key(|(id, _)| {
+        left_items.sort_by_key(|(id, _, _)| {
             bar_settings.toolbar_left_order.iter().position(|item| item == id).unwrap_or(bar_settings.toolbar_left_order.len())
         });
         let left_group = div()
             .flex()
             .items_center()
             .gap_2()
-            .children(left_items.into_iter().map(|(id, element)| {
-                if edit_mode { toolbar_drag_item(id, element, cx) } else { element }
+            .children(left_items.into_iter().map(|(id, visible, element)| {
+                if edit_mode && visible { toolbar_drag_item(id, element, cx) } else { element }
             }));
 
-        let mut right_items: Vec<(String, AnyElement)> = Vec::new();
-        if bar_settings.show_download_button {
-            right_items.push(("download".into(), self.render_dl_button(cx).into_any_element()));
-        }
-        if bar_settings.settings_in_topbar {
-            right_items.push((
-                "settings".into(),
+        let mut right_items: Vec<(String, bool, AnyElement)> = Vec::new();
+        right_items.push((
+            "download".into(),
+            bar_settings.show_download_button,
+            appear("download-wrap", bar_settings.show_download_button, self.render_dl_button(cx)).into_any_element(),
+        ));
+        right_items.push((
+            "settings".into(),
+            bar_settings.settings_in_topbar,
+            appear(
+                "settings-wrap",
+                bar_settings.settings_in_topbar,
                 icon_button("settings", "settings", cx)
-                    .on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx)))
-                    .into_any_element(),
-            ));
-        }
-        right_items.push(("account".into(), self.account_button(!wide, cx).into_any_element()));
-        right_items.sort_by_key(|(id, _)| {
+                    .on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
+            ).into_any_element(),
+        ));
+        right_items.push(("account".into(), true, self.account_button(!wide, cx).into_any_element()));
+        right_items.sort_by_key(|(id, _, _)| {
             bar_settings.toolbar_right_order.iter().position(|item| item == id).unwrap_or(bar_settings.toolbar_right_order.len())
         });
         let right_group = div()
@@ -3089,8 +3107,8 @@ impl AppView {
             .flex_none()
             .items_center()
             .gap_1()
-            .children(right_items.into_iter().map(|(id, element)| {
-                if edit_mode { toolbar_drag_item(id, element, cx) } else { element }
+            .children(right_items.into_iter().map(|(id, visible, element)| {
+                if edit_mode && visible { toolbar_drag_item(id, element, cx) } else { element }
             }));
 
         let search = div()
