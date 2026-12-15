@@ -673,13 +673,10 @@ fn appear(id: &'static str, visible: bool, button: impl IntoElement) -> impl Int
         .flex_none()
         .overflow_hidden()
         .child(button)
-        .with_animation(
-            (id, visible as u64),
-            Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
-            move |d, t| {
-                let progress = if visible { t } else { 1.0 - t };
-                d.w(px(40. * progress)).opacity(progress)
-            },
+        .with_spring(
+            id,
+            SpringAnimation::new(SpringConfig::new(900.0, 60.0, 1.0)).to(if visible { 1.0 } else { 0.0 }),
+            |d, progress| d.w(px(40. * progress.clamp(0.0, 1.0))).opacity(progress.clamp(0.0, 1.0)),
         )
 }
 
