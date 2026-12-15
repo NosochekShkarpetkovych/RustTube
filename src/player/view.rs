@@ -230,7 +230,7 @@ fn speed_wheel_step(delta: ScrollDelta, acc: &mut f32) -> Option<f64> {
 
 /// Apply a quick caption look. The individual controls remain available afterwards,
 /// so a preset is only a starting point and never locks out custom styling.
-fn apply_caption_preset(s: &mut store::Settings, preset: u8) {
+pub(crate) fn apply_caption_preset(s: &mut store::Settings, preset: u8) {
     s.caption_font = "sans".into();
     s.caption_size = 40;
     s.caption_opacity = 100;
@@ -2008,7 +2008,7 @@ impl PlayerView {
                             ),
                     )),
             )
-            .when(st.show_speed_button && !narrow && !self.pip, |d| {
+            .when(st.show_speed_button && bar_w >= 400.0 && !self.pip, |d| {
                 let speed = pl.speed;
                 d.child(
                     div()
