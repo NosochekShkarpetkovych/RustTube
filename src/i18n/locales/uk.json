@@ -1041,5 +1041,8 @@
    "Caption style presets": "Пресети оформлення субтитрів",
    "Edit top bar layout": "Редагувати верхню панель",
    "Top bar controls": "Кнопки верхньої панелі",
+   "Could not load chat, retrying…": "Не вдалося завантажити чат, повторна спроба…",
+   "Live chat token is unavailable": "Маркер прямого чату недоступний",
+   "Chat replay token is unavailable": "Маркер повтору чату недоступний",
    "When enabled, drag top-bar controls onto one another to reorder them. Turn it off when finished.": "Коли ввімкнено, перетягуйте кнопки верхньої панелі одна на одну, щоб змінити їхній порядок. Після завершення вимкніть режим."
 }
