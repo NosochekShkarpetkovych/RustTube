@@ -1,5 +1,6 @@
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
+use gpui_kit::prelude::FluentBuilder;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
