@@ -1044,6 +1044,12 @@ impl SettingsPage {
                 switch("drag-sidebar", s.drag_from_sidebar, |s, v| s.drag_from_sidebar = v, cx),
                 cx,
             ))
+            .child(row(
+                "Maximum search field width",
+                "The field grows into available space up to this limit",
+                self.choice("search-width", &[(640u32, "640 px"), (800, "800 px"), (960, "960 px"), (1120, "1120 px"), (1280, "1280 px"), (1440, "1440 px")], s.search_max_width, |s, v| s.search_max_width = v, cx),
+                cx,
+            ))
             .when(cfg!(windows), |card| card.child(row(
                 "Minimize to tray",
                 "Keep ShkarpetTube open in the Windows notification area when you minimize or close it",
@@ -1100,7 +1106,7 @@ impl SettingsPage {
             .child(row("Remember speed per channel", "", switch("rsp", s.remember_speed_per_channel, |s, v| s.remember_speed_per_channel = v, cx), cx))
             .child(row("Autoplay next video", "", switch("autoplay", s.autoplay_next, |s, v| s.autoplay_next = v, cx), cx))
             .child(row("Show autoplay button in the player", "Hides only the control; it does not turn autoplay off", switch("show-player-autoplay", s.show_player_autoplay_button, |s, v| s.show_player_autoplay_button = v, cx), cx))
-            .child(row("Show playback speed in the player bar", "Adds a copy of the speed menu; hover and use the mouse wheel to change speed", switch("show-speed-button", s.show_speed_button, |s, v| s.show_speed_button = v, cx), cx))
+            .child(row("Show playback speed button in the bottom player bar", "Click it to choose a speed or use the mouse wheel to adjust it", switch("show-speed-button", s.show_speed_button, |s, v| s.show_speed_button = v, cx), cx))
             .child(row("Show autoplay button above related videos", "Hides only the control; it does not turn autoplay off", switch("show-feed-autoplay", s.show_feed_autoplay_button, |s, v| s.show_feed_autoplay_button = v, cx), cx))
             .child(row("Resume where you left off", "", switch("resume", s.resume_playback, |s, v| s.resume_playback = v, cx), cx))
             .child(row("Loop videos by default", "", switch("loop", s.loop_video, |s, v| s.loop_video = v, cx), cx))
@@ -1119,6 +1125,28 @@ impl SettingsPage {
             ))
             .child(row("Hardware decoding", "Takes effect after restart", switch("hw", s.hwdec, |s, v| s.hwdec = v, cx), cx))
             .child(row("Captions on by default", "", switch("cc", s.captions_enabled, |s, v| s.captions_enabled = v, cx), cx))
+            .child(
+                div().flex().flex_col().gap_2().py_2()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t("Caption style presets").to_string()))
+                    .child(div().flex().flex_wrap().gap_2()
+                        .child(pill("cap-preset-youtube", Some("captions"), "YouTube-like", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 0));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                        .child(pill("cap-preset-contrast", Some("contrast"), "High contrast", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 1));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                        .child(pill("cap-preset-yellow", Some("sun"), "Classic yellow", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 2));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                        .child(pill("cap-preset-minimal", Some("type"), "Minimal (no background)", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 3));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                    )
+            )
             .child(row("Caption language", "Preferred subtitle track", self.dropdown("dd-cap", crate::locale::CAPTION_LANGUAGES, s.captions_lang.clone(), |s, v| s.captions_lang = v, cx), cx))
             .child(row("Caption size", "", self.choice("capsize", CAPTION_SIZES, s.caption_size, |s, v| s.caption_size = v, cx), cx))
             .child(row(
