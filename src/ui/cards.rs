@@ -28,11 +28,16 @@ pub fn watched_progress(id: &str, cx: &App) -> Option<f32> {
     }
 }
 
+/// Whether the video counts as watched: 90% of it has played (`store::is_watched`).
+/// Merely being in the history is not enough, because opening a video for a few
+/// seconds adds it there, and "Hide watched" / "Remove watched" must not touch it.
 pub fn is_watched(id: &str, cx: &App) -> bool {
     if crate::incognito::active() {
         return false;
     }
-    cx.try_global::<Watched>().map(|w| w.0.contains_key(id)).unwrap_or(false)
+    cx.try_global::<Watched>()
+        .and_then(|w| w.0.get(id))
+        .is_some_and(|&(progress, duration)| store::is_watched(progress, duration))
 }
 
 // ───────────────────────── DeArrow lazy lookups ─────────────────────────
@@ -1001,7 +1006,12 @@ pub fn playlist_thumb(thumb: Option<String>, count: Option<String>, w: Pixels, h
                 .rounded(radius)
                 .overflow_hidden()
                 .bg(p.surface)
-                .when_some(thumb, |d, t| d.child(img(SharedString::from(t)).size_full().rounded(radius).object_fit(ObjectFit::Cover)))
+                .when_some(thumb, |d, t| {
+                    // the box's ratio (the top 8px of `h` is padding): a letterboxed 4:3 image
+                    // would otherwise keep its own ratio, stick out of the box and show its
+                    // black top bar with the bottom cut off
+                    d.child(img(SharedString::from(t)).size_full().rounded(radius).aspect_ratio(w / (h - px(8.)).max(px(1.))).object_fit(ObjectFit::Cover))
+                })
                 .child(
                     div()
                         .absolute()

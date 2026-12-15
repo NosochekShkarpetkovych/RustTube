@@ -320,6 +320,8 @@ pub struct ChatMessage {
     pub id: String,
     pub author: String,
     pub author_photo: Option<String>,
+    /// YouTube's id of the author's channel, to drop a banned author's messages
+    pub author_channel_id: Option<String>,
     pub text: String,
     pub role: ChatRole,
     pub verified: bool,
@@ -330,6 +332,10 @@ pub struct ChatMessage {
 #[derive(Clone, Debug, Default)]
 pub struct ChatBatch {
     pub messages: Vec<ChatMessage>,
+    /// ids of messages a moderator deleted
+    pub removed: Vec<String>,
+    /// channel ids of authors whose messages were all deleted
+    pub removed_authors: Vec<String>,
     pub next: Option<String>,
     /// how long to wait before asking for more
     pub timeout_ms: u64,

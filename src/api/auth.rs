@@ -861,7 +861,19 @@ pub(crate) fn account_playlist_contains(session: &Arc<()>, playlist_id: &str, vi
 }
 
 /// Posts a message to a live stream's chat as the signed-in account.
-pub fn send_live_chat(channel_id: &str, video_id: &str, message: &str) -> Result<()> {
+///
+/// `chat_token` is the chat's current continuation: the signed-in account's own view of
+/// the chat carries the exact parameters YouTube wants for sending. Without them (or when
+/// that request fails) the parameters are built from the channel and video ids.
+pub fn send_live_chat(channel_id: &str, video_id: &str, message: &str, chat_token: Option<&str>) -> Result<()> {
+    let offered = chat_token
+        .and_then(|t| tv_call("live_chat/get_live_chat", json!({ "continuation": t })).ok())
+        .and_then(|r| {
+            crate::api::json::find(&r, "sendLiveChatMessageEndpoint")
+                .and_then(|e| e.get("params"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
     // protobuf { 1: { 5: { 1: channel, 2: video } }, 2: 1, 3: 4 }
     fn field(out: &mut Vec<u8>, tag: u8, bytes: &[u8]) {
         out.push(tag);
@@ -883,7 +895,7 @@ pub fn send_live_chat(channel_id: &str, video_id: &str, message: &str) -> Result
     field(&mut buf, 0x0a, &inner);
     buf.extend_from_slice(&[0x10, 0x01, 0x18, 0x04]);
     let b64 = base64::engine::general_purpose::STANDARD;
-    let params = b64.encode(crate::api::http::urlencode(&b64.encode(&buf)));
+    let params = offered.unwrap_or_else(|| b64.encode(crate::api::http::urlencode(&b64.encode(&buf))));
     let client_id = format!("st{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
     let r = tv_call(
         "live_chat/send_message",

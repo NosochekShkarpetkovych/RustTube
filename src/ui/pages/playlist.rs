@@ -250,7 +250,7 @@ impl PlaylistPage {
     }
 
     /// Like YouTube's "Remove watched videos": drops every video in the list that is in
-    /// the watch history (the same "watched" as the feeds' Hide watched).
+    /// the watch history and has been played to the end (90%, the same "watched" as the feeds' Hide watched).
     fn remove_watched(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let authed = self.authed;
         let first = self.continuation.take();
@@ -532,7 +532,12 @@ impl Render for PlaylistPage {
                     .rounded(radius)
                     .overflow_hidden()
                     .bg(p.surface)
-                    .when_some(thumb, |d, t| d.child(img(SharedString::from(t)).size_full().rounded(radius).object_fit(ObjectFit::Cover))),
+                    .when_some(thumb, |d, t| {
+                        // the box's ratio (the header is 360px wide with 24px padding, the box 176px
+                        // tall): a letterboxed 4:3 image would keep its own ratio, stick out of the
+                        // box and show its black top bar with the bottom cut off
+                        d.child(img(SharedString::from(t)).size_full().rounded(radius).aspect_ratio((360. - 48.) / 176.).object_fit(ObjectFit::Cover))
+                    }),
             )
             .child(
                 selectable_text(
@@ -596,9 +601,6 @@ impl Render for PlaylistPage {
                             }),
                         )
                     })
-                    .when(self.is_watch_later(), |d| {
-                        d.child(pill("pl-rm-watched", Some("list-x"), "Remove watched", cx).on_click(cx.listener(|this, _, window, cx| this.remove_watched(window, cx))))
-                    })
                     .when_some(local_id.filter(|_| !self.protected), |d, id| {
                         d.child(icon_button("pl-rename", "pencil", cx).bg(p.chip).on_click(cx.listener(move |_, _, window, cx| {
                             prompt_text("Rename playlist", "Name", window, cx, move |name, _, cx| {
@@ -628,6 +630,15 @@ impl Render for PlaylistPage {
                     )
                     .child(pill("pl-shuffle", Some("shuffle"), "Shuffle", cx).flex_1().justify_center().on_click(cx.listener(|this, _, window, cx| this.play(true, 0, window, cx)))),
             )
+            // its own full-width row: next to the round buttons the long label stuck out of the card
+            .when(self.is_watch_later(), |d| {
+                d.child(
+                    pill("pl-rm-watched", Some("list-x"), "Remove watched", cx)
+                        .w_full()
+                        .justify_center()
+                        .on_click(cx.listener(|this, _, window, cx| this.remove_watched(window, cx))),
+                )
+            })
             .when_some(self.description.clone().filter(|d| !d.is_empty()), |d, desc| d.child(div().text_xs().text_color(p.text2).child(desc)));
 
         let list: AnyElement = match &self.videos {

@@ -24,6 +24,8 @@ struct LiveChat {
     /// bumped to stop the running poll loop when switching views
     generation: u64,
     sending: bool,
+    /// the poll's current continuation, which also carries what sending a message needs
+    token: Option<String>,
     input: Entity<InputState>,
     scroll: ScrollHandle,
     _input_sub: Subscription,
@@ -223,6 +225,7 @@ impl WatchPage {
             hidden: false,
             generation: 0,
             sending: false,
+            token: None,
             input,
             scroll: ScrollHandle::new(),
             _input_sub: sub,
@@ -236,6 +239,7 @@ impl WatchPage {
         chat.generation += 1;
         chat.messages.clear();
         chat.error = None;
+        chat.token = None;
         let generation = chat.generation;
         let mut token = if chat.top { top_tok } else { all_tok };
         cx.spawn(async move |this, cx| {
@@ -259,6 +263,12 @@ impl WatchPage {
                                 chat.error = None;
                                 let seen: std::collections::HashSet<String> = chat.messages.iter().rev().take(300).map(|m| m.id.clone()).collect();
                                 chat.messages.extend(b.messages.into_iter().filter(|m| m.id.is_empty() || !seen.contains(&m.id)));
+                                // what a moderator deleted disappears here too
+                                if !b.removed.is_empty() || !b.removed_authors.is_empty() {
+                                    chat.messages.retain(|m| {
+                                        !b.removed.contains(&m.id) && !m.author_channel_id.as_ref().is_some_and(|c| b.removed_authors.contains(c))
+                                    });
+                                }
                                 if chat.messages.len() > CHAT_KEEP {
                                     let cut = chat.messages.len() - CHAT_KEEP;
                                     chat.messages.drain(..cut);
@@ -266,6 +276,7 @@ impl WatchPage {
                                 wait = b.timeout_ms.clamp(1000, 10000);
                                 match b.next {
                                     Some(n) => {
+                                        chat.token = Some(n.clone());
                                         token = n;
                                         true
                                     }
@@ -313,11 +324,12 @@ impl WatchPage {
         if chat.sending {
             return;
         }
+        let chat_token = chat.token.clone();
         chat.sending = true;
         chat.input.update(cx, |st, cx| st.set_value("", window, cx));
         cx.spawn(async move |this, cx| {
             let t = text.clone();
-            let res = blocking(move || crate::api::auth::send_live_chat(&channel, &video, &t)).await;
+            let res = blocking(move || crate::api::auth::send_live_chat(&channel, &video, &t, chat_token.as_deref())).await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(chat) = &mut this.chat {
                     chat.sending = false;
@@ -347,7 +359,7 @@ impl WatchPage {
             .border_b_1()
             .border_color(p.border)
             .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate("Live chat")))
-            .child(chip("chat-top", translate("Top"), chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
+            .child(chip("chat-top", translate("Top chat"), chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("YouTube's selection: the most relevant messages, likely spam filtered out")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if !c.top {
                         c.top = true;
@@ -355,7 +367,7 @@ impl WatchPage {
                     }
                 }
             })))
-            .child(chip("chat-all", translate("All"), !chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
+            .child(chip("chat-all", translate("All messages"), !chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("Every message as it arrives, nothing filtered")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if c.top {
                         c.top = false;

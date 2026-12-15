@@ -1001,5 +1001,14 @@
   "This group has no comments yet": "This group has no comments yet",
   "Send": "Send",
   "Comments: {0}": "Comments: {0}",
-  "{0}+ videos": "{0}+ videos"
+  "{0}+ videos": "{0}+ videos",
+  "Show the “+” (new tab) button in the top bar": "Show the “+” (new tab) button in the top bar",
+  "Settings button in the top bar": "Settings button in the top bar",
+  "Off: Settings moves to the menu on the left, under Downloads": "Off: Settings moves to the menu on the left, under Downloads",
+  "Top chat": "Top chat",
+  "All messages": "All messages",
+  "YouTube's selection: the most relevant messages, likely spam filtered out": "YouTube's selection: the most relevant messages, likely spam filtered out",
+  "Every message as it arrives, nothing filtered": "Every message as it arrives, nothing filtered",
+  "Reconnect YouTube history": "Reconnect YouTube history",
+  "Open Settings": "Open Settings"
 }

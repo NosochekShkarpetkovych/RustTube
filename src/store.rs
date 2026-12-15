@@ -79,6 +79,10 @@ pub struct Settings {
     pub hide_channel_avatars: bool,
     pub hide_chapters: bool,
     pub hide_explore: bool,
+    /// the "+" (new tab) button in the top bar
+    pub show_new_tab_button: bool,
+    /// the settings gear in the top bar; off puts Settings under Downloads in the menu
+    pub settings_in_topbar: bool,
     pub blocked_keywords: Vec<String>,
     /// (channel_id, name)
     pub blocked_channels: Vec<(String, String)>,
@@ -249,6 +253,8 @@ impl Default for Settings {
             hide_channel_avatars: false,
             hide_chapters: false,
             hide_explore: false,
+            show_new_tab_button: true,
+            settings_in_topbar: true,
             blocked_keywords: Vec::new(),
             blocked_channels: Vec::new(),
             hidden_videos: Vec::new(),

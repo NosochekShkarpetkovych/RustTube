@@ -1001,5 +1001,14 @@
   "This group has no comments yet": "В этой группе пока нет комментариев",
   "Send": "Отправить",
   "Comments: {0}": "Комментариев: {0}",
-  "{0}+ videos": "Видео {0}+"
+  "{0}+ videos": "Видео {0}+",
+  "Show the “+” (new tab) button in the top bar": "Показывать кнопку «+» (новая вкладка) в верхней панели",
+  "Settings button in the top bar": "Кнопка настроек в верхней панели",
+  "Off: Settings moves to the menu on the left, under Downloads": "Выкл.: «Настройки» переходят в меню слева, под «Загрузки»",
+  "Top chat": "Популярный чат",
+  "All messages": "Все сообщения",
+  "YouTube's selection: the most relevant messages, likely spam filtered out": "Подборка YouTube: самые полезные сообщения, вероятный спам отфильтрован",
+  "Every message as it arrives, nothing filtered": "Все сообщения по мере поступления, без фильтров",
+  "Reconnect YouTube history": "Подключить историю YouTube заново",
+  "Open Settings": "Открыть настройки"
 }

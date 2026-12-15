@@ -103,8 +103,39 @@ async fn fetch_in_background(url: String) -> anyhow::Result<Arc<RenderImage>> {
     receive.await?
 }
 
-/// Downloads an image and decodes it (BGRA, like gpui), shrinking oversized ones.
+/// How many times a download is tried before it counts as failed.
+const ATTEMPTS: u32 = 3;
+/// A failed image is fetched again the next time it is drawn after this long.
+const RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// An answer that will not change on a retry (the image is gone or not allowed), as
+/// opposed to a dropped connection, a timeout, a 429 or a 5xx, which are worth another try.
+fn permanent(e: &anyhow::Error) -> bool {
+    let m = e.to_string();
+    ["HTTP 400", "HTTP 401", "HTTP 403", "HTTP 404", "HTTP 410"].iter().any(|p| m.starts_with(p))
+}
+
+/// Downloads an image and decodes it, trying again after a short pause when the network
+/// hiccups. Many avatars are asked for at once (the subscriptions list), and a single
+/// dropped request used to leave that avatar empty for the rest of the session.
 fn fetch_decode(url: &str) -> anyhow::Result<Arc<RenderImage>> {
+    let mut attempt = 0;
+    loop {
+        match fetch_decode_once(url) {
+            Ok(image) => return Ok(image),
+            Err(e) => {
+                attempt += 1;
+                if attempt >= ATTEMPTS || permanent(&e) {
+                    return Err(e);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400 * u64::from(attempt)));
+            }
+        }
+    }
+}
+
+/// Downloads an image and decodes it (BGRA, like gpui), shrinking oversized ones.
+fn fetch_decode_once(url: &str) -> anyhow::Result<Arc<RenderImage>> {
     let bytes = crate::api::http::get_bytes(url, &[])?;
     if let Some(frames) = animated(&bytes) {
         return Ok(Arc::new(RenderImage::new(frames)));
@@ -197,6 +228,8 @@ struct Entry {
     /// render counter when it was last drawn (orders entries of the same generation)
     used_tick: u64,
     bytes: usize,
+    /// when the download was first seen to have failed (it is retried after `RETRY_AFTER`)
+    failed_at: Option<std::time::Instant>,
 }
 
 pub struct LruImageCache {
@@ -254,10 +287,23 @@ impl ImageCache for LruImageCache {
     fn load(&mut self, resource: &Resource, window: &mut Window, cx: &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         self.tick += 1;
         let (g, t) = (self.gen_, self.tick);
-        let e = self.items.entry(key(resource)).or_insert_with(|| Entry { item: Slot::new(resource, cx), used_gen: g, used_tick: t, bytes: 0 });
+        let e = self.items.entry(key(resource)).or_insert_with(|| Entry { item: Slot::new(resource, cx), used_gen: g, used_tick: t, bytes: 0, failed_at: None });
         e.used_gen = g;
         e.used_tick = t;
-        let r = e.item.use_image(window);
+        let mut r = e.item.use_image(window);
+        if matches!(r, Some(Err(_))) {
+            // A failed download used to stay failed until the cache happened to evict it,
+            // so an avatar that missed once stayed empty even after going back to the page.
+            match e.failed_at {
+                None => e.failed_at = Some(std::time::Instant::now()),
+                Some(at) if at.elapsed() >= RETRY_AFTER => {
+                    e.item = Slot::new(resource, cx);
+                    e.failed_at = None;
+                    r = e.item.use_image(window);
+                }
+                Some(_) => {}
+            }
+        }
         if e.bytes == 0 {
             if let Some(Ok(img)) = &r {
                 e.bytes = size_of(img);
@@ -356,4 +402,20 @@ pub fn on_navigate(cx: &mut App) {
         });
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::permanent;
+
+    #[test]
+    fn only_answers_that_will_not_change_are_final() {
+        for status in [400, 401, 403, 404, 410] {
+            assert!(permanent(&anyhow::anyhow!("HTTP {status} for https://yt3.ggpht.com/a")), "{status}");
+        }
+        for status in [429, 500, 502, 503] {
+            assert!(!permanent(&anyhow::anyhow!("HTTP {status} for https://yt3.ggpht.com/a")), "{status}");
+        }
+        assert!(!permanent(&anyhow::anyhow!("GET https://yt3.ggpht.com/a: connection reset")));
+    }
 }

@@ -515,6 +515,13 @@ pub fn import_web_cookies(cx: &mut App) {
     .detach();
 }
 
+/// Drops the browser session and starts the sign-in again in one step, for when YouTube
+/// stops showing the history (what Settings > General > disconnect, then connect, did).
+pub fn reconnect_web(cx: &mut App) {
+    crate::api::web::disconnect();
+    open_web_sign_in(cx);
+}
+
 pub fn disconnect_web(cx: &mut App) {
     crate::api::web::disconnect();
     super::history::refresh_current(cx, false);
@@ -652,6 +659,22 @@ impl Tab {
             last_active: std::time::Instant::now(),
         }
     }
+}
+
+/// A top bar button that grows in smoothly when it is switched on in Settings,
+/// pushing what is to its right aside instead of making it jump.
+fn appear(id: &'static str, button: impl IntoElement) -> impl IntoElement {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .overflow_hidden()
+        .child(button)
+        .with_animation(
+            id,
+            Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
+            |d, t| d.w(px(40. * t)).opacity(t),
+        )
 }
 
 /// At most this many tabs; more would only hold pages nobody looks at.
@@ -1820,7 +1843,19 @@ impl AppView {
         if route == Route::Home && !self.search.read(cx).value().is_empty() {
             self.search.update(cx, |s, cx| s.set_value("", window, cx));
         }
-        let page = build_page(&route, window, cx);
+        // Coming to Home from another page shows the Home page that is already
+        // there, as Back does, instead of building a new one: a new one fetches and
+        // reshuffles the feed, so the recommendations changed on every visit. Only
+        // clicking Home while already on Home (above) refreshes it.
+        let reused = if route == Route::Home {
+            self.history.iter().rev().find(|(r, _)| *r == Route::Home).map(|(_, page)| page.clone())
+        } else {
+            None
+        };
+        let page = match reused {
+            Some(page) => page,
+            None => build_page(&route, window, cx),
+        };
         let old_route = std::mem::replace(&mut self.route, route);
         let old_page = std::mem::replace(&mut self.page, page);
         pause_short_on_leave(&old_route, &self.route, cx);
@@ -2944,6 +2979,7 @@ impl AppView {
         // buttons always fit (they used to be pushed off the right edge)
         let width = window.viewport_size().width;
         let rem = window.rem_size();
+        let bar_settings = store::settings_snapshot();
         let roomy = width >= rem * 62.5;
         let wide = width >= rem * 56.;
         let bar = div()
@@ -2982,10 +3018,13 @@ impl AppView {
                     )
                     .when(roomy, |d| {
                         d.child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))))
-                            .child(
-                                icon_button("new-tab", "plus", cx)
-                                    .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
-                            )
+                            .when(bar_settings.show_new_tab_button, |d| {
+                                d.child(appear(
+                                    "new-tab-wrap",
+                                    icon_button("new-tab", "plus", cx)
+                                        .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                                ))
+                            })
                     })
                     .child(
                         div()
@@ -3108,7 +3147,12 @@ impl AppView {
                     .items_center()
                     .gap_1()
                     .child(self.render_dl_button(cx))
-                    .child(icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))))
+                    .when(bar_settings.settings_in_topbar, |d| {
+                        d.child(appear(
+                            "settings-wrap",
+                            icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
+                        ))
+                    })
                     .child(self.account_button(!wide, cx))
                     .child(drag_gap("drag-c").w_3())
                     .when(!cfg!(target_os = "macos"), |d| d.child(window_controls(maximized, cx))),
@@ -3308,7 +3352,7 @@ impl AppView {
                         .when(active, |d| d.bg(p.chip))
                         .hover(move |s| s.bg(p.hover))
                         .child(icon(ic).size_5().text_color(if active { p.accent } else { p.text }))
-                        .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(label)),
+                        .child(div().w_full().truncate().text_center().text_size(px(10.)).text_color(p.text).child(t(label).to_string())),
                     r,
                     None,
                     cx,
@@ -3327,6 +3371,7 @@ impl AppView {
                 .child(rail("r-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
                 .child(rail("r-you", "circle-user", "You", Route::Library, route == Route::Library, cx))
                 .child(rail("r-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx))
+                .when(!s.settings_in_topbar, |d| d.child(rail("r-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx)))
                 .into_any_element();
         }
         // one row: icon (or avatar) + label, YouTube-like density
@@ -3422,6 +3467,9 @@ impl AppView {
             col = col.child(entry("s-account-liked", "thumbs-up", "Liked videos", liked, active, cx));
         }
         col = col.child(entry("s-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx));
+        if !s.settings_in_topbar {
+            col = col.child(entry("s-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx));
+        }
 
         if !subs.is_empty() {
             const SHOWN: usize = 7;
@@ -3488,9 +3536,11 @@ impl AppView {
                 ));
             }
         }
-        col = col
-            .child(sep())
-            .child(entry("s-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx));
+        if s.settings_in_topbar {
+            col = col
+                .child(sep())
+                .child(entry("s-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx));
+        }
         col.into_any_element()
     }
 

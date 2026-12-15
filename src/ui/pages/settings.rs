@@ -716,7 +716,7 @@ impl SettingsPage {
         }
         let items: Vec<(String, String, bool, T)> = options.iter().map(|(v, l)| (t(l).to_string(), String::new(), *v == cur, v.clone())).collect();
         let label = items.iter().find(|i| i.2).map(|i| i.0.clone()).unwrap_or_default();
-        self.select(id, label, 200., items, set, cx)
+        self.select(id, label, 200., items, set, |_| false, cx)
     }
 
     fn app_language(&self, current: AppLanguage, cx: &mut Context<Self>) -> AnyElement {
@@ -734,11 +734,12 @@ impl SettingsPage {
             };
             (name.to_string(), credit.to_string(), selected, language)
         }).collect();
-        self.select("app-language", label, 280., items, set_app_language, cx)
+        self.select("app-language", label, 280., items, set_app_language, |language| *language == AppLanguage::Russian, cx)
     }
 
-    /// A dropdown button: `items` are (label, detail, active, value).
-    fn select<T: Clone + 'static>(&self, id: &'static str, label: String, width: f32, items: Vec<(String, String, bool, T)>, set: fn(&mut Settings, T), cx: &mut Context<Self>) -> AnyElement {
+    /// A dropdown button: `items` are (label, detail, active, value). A value for which
+    /// `blocked` is true is drawn dimmed and struck through, with a lock, and cannot be picked.
+    fn select<T: Clone + 'static>(&self, id: &'static str, label: String, width: f32, items: Vec<(String, String, bool, T)>, set: fn(&mut Settings, T), blocked: fn(&T) -> bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let open = self.open_dd == Some(id);
         let mut el = div().relative().flex_none().w(px(width)).child(
@@ -785,20 +786,27 @@ impl SettingsPage {
                     cx.notify();
                 }));
             for (i, (name, detail, active, v)) in items.into_iter().enumerate() {
-                list = list.child(
-                    div()
-                        .id(SharedString::from(format!("{id}-opt{i}")))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_3()
-                        .py_1p5()
-                        .cursor_pointer()
-                        .text_sm()
-                        .text_color(p.text)
-                        .when(active, |d| d.bg(p.hover).font_weight(FontWeight::MEDIUM))
+                let is_blocked = blocked(&v);
+                let mut opt = div()
+                    .id(SharedString::from(format!("{id}-opt{i}")))
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_1p5()
+                    .text_sm()
+                    .text_color(p.text)
+                    .when(active, |d| d.bg(p.hover).font_weight(FontWeight::MEDIUM))
+                    .child(div().w_4().child(if active { icon("check").size_4().text_color(p.accent).into_any_element() } else { div().into_any_element() }));
+                opt = if is_blocked {
+                    // not offered: looks unavailable and does nothing when clicked
+                    opt.cursor_not_allowed()
+                        .opacity(0.45)
+                        .child(div().flex_1().line_through().child(name))
+                        .child(icon("lock").size_3p5().text_color(p.text2))
+                } else {
+                    opt.cursor_pointer()
                         .hover(move |s| s.bg(p.hover))
-                        .child(div().w_4().child(if active { icon("check").size_4().text_color(p.accent).into_any_element() } else { div().into_any_element() }))
                         .child(div().flex_1().child(name))
                         .when(!detail.is_empty(), |d| d.child(div().text_xs().text_color(p.text2).child(detail)))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -807,8 +815,9 @@ impl SettingsPage {
                             this.open_dd = None;
                             after_change(id, window, cx);
                             cx.notify();
-                        })),
-                );
+                        }))
+                };
+                list = list.child(opt);
             }
             let list = list.with_animation(
                 SharedString::from(format!("{id}-in")),
@@ -832,7 +841,9 @@ impl SettingsPage {
     fn dropdown(&self, id: &'static str, list: &'static [(&'static str, &'static str)], cur: String, set: fn(&mut Settings, String), cx: &mut Context<Self>) -> AnyElement {
         let label = format!("{} ({cur})", t(crate::locale::name(list, &cur)));
         let items = list.iter().map(|(code, name)| (t(name).to_string(), code.to_string(), code.eq_ignore_ascii_case(&cur), code.to_string())).collect();
-        self.select(id, label, 280., items, set, cx)
+        // Russian is shown but not offered in the language lists (the region list has no language)
+        let blocked: fn(&String) -> bool = if id == "dd-region" { |_| false } else { |code| code.eq_ignore_ascii_case("ru") };
+        self.select(id, label, 280., items, set, blocked, cx)
     }
 
     fn premium(&self, cx: &mut Context<Self>) -> Div {
@@ -1201,7 +1212,7 @@ impl SettingsPage {
             let id: &'static str = Box::leak(format!("sbcat-{cat}").into_boxed_str());
             let ctl = self.select(id, label, 180., items, |s, (c, v): (String, String)| {
                 s.sb_actions.insert(c, v);
-            }, cx);
+            }, |_| false, cx);
             c = c.child(
                 row(name, "", div().flex().items_center().gap_3().child(div().size_3().rounded_full().bg(rgb(*color))).child(ctl), cx),
             );
@@ -1376,7 +1387,9 @@ impl SettingsPage {
                     .child(row("Hide channel avatars", "", switch("ha", s.hide_channel_avatars, |s, v| s.hide_channel_avatars = v, cx), cx))
                     .child(row("Hide chapters", "", switch("hch", s.hide_chapters, |s, v| s.hide_chapters = v, cx), cx))
                     .child(row("Hide Explore / trending", "", switch("he", s.hide_explore, |s, v| s.hide_explore = v, cx), cx))
-                    .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx)),
+                    .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx))
+                    .child(row("Show the “+” (new tab) button in the top bar", "", switch("snt", s.show_new_tab_button, |s, v| s.show_new_tab_button = v, cx), cx))
+                    .child(row("Settings button in the top bar", "Off: Settings moves to the menu on the left, under Downloads", switch("sit", s.settings_in_topbar, |s, v| s.settings_in_topbar = v, cx), cx)),
             )
             .child({
                 let (ok, failed) = crate::stopru::counts();

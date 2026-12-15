@@ -359,6 +359,17 @@ fn parse_shorts_lockup(r: &Value) -> Option<VideoItem> {
     })
 }
 
+/// A number with an optional magnitude and a word ("57 views", "9,1 тис. переглядів",
+/// "1.2K"), as opposed to a name that merely starts with a digit ("2xMon").
+fn looks_like_count(s: &str) -> bool {
+    let s = s.trim();
+    if !s.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    let rest = s.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ',');
+    rest.is_empty() || rest.starts_with(char::is_whitespace) || (rest.chars().count() <= 2 && rest.chars().all(|c| "KkMmBb".contains(c)))
+}
+
 fn parse_lockup(l: &Value) -> Option<Item> {
     if is_ad(l) {
         return None;
@@ -436,8 +447,25 @@ fn parse_lockup(l: &Value) -> Option<Item> {
             .find(|b| b.starts_with("UC"))
             .map(str::to_string);
     }
+    // The views sit right before the date. In English they are recognised by the word
+    // "view" above, in other languages only by this position: without it, on a channel
+    // page (where no part links to a channel) the views text became the "channel name"
+    // and the views were dropped, so only the date showed.
+    let views_idx = if views.is_none() {
+        others
+            .iter()
+            .position(|o| parse_relative_time(o).is_some())
+            .filter(|&date| date >= 1 && looks_like_count(&others[date - 1]))
+            .map(|date| date - 1)
+    } else {
+        None
+    };
     if channel_name.is_none() {
-        channel_name = others.first().cloned();
+        channel_name = others
+            .iter()
+            .enumerate()
+            .find(|(i, o)| Some(*i) != views_idx && parse_relative_time(o).is_none())
+            .map(|(_, o)| o.clone());
     }
     match ctype {
         "LOCKUP_CONTENT_TYPE_VIDEO" | "LOCKUP_CONTENT_TYPE_MUSIC" | "LOCKUP_CONTENT_TYPE_SHORT" => {
@@ -446,7 +474,7 @@ fn parse_lockup(l: &Value) -> Option<Item> {
             let is_upcoming = badge_texts.iter().any(|b| b.eq_ignore_ascii_case("upcoming"));
             let duration_text = badge_texts.iter().find(|b| parse_duration(b).is_some()).cloned();
             let published = published.or_else(|| others.iter().find(|o| parse_relative_time(o).is_some()).cloned());
-            let views = views.or_else(|| {
+            let views = views.or_else(|| views_idx.map(|i| others[i].clone())).or_else(|| {
                 // compact form "1B" with PLAY_ARROW icon, or another language: no "views" word;
                 // pick the numeric-ish part that isn't the date or the channel
                 others
@@ -842,6 +870,13 @@ pub fn parse_youtube_url(input: &str) -> Option<ResolvedUrl> {
     None
 }
 
+/// Words that mark a channel header's subscriber / video count in the languages of the app.
+const SUBSCRIBER_WORDS: &[&str] = &[
+    "subscriber", "підписник", "подписчик", "abonn", "abone", "suscriptor", "iscritt", "inscrit", "đăng ký", "жазылушы", "订阅", "訂閱", "登録者",
+    "구독자", "مشترك",
+];
+const VIDEO_WORDS: &[&str] = &["video", "відео", "видео", "vidéo", "vídeo", "ビデオ", "动画", "视频", "影片", "동영상", "فيديو"];
+
 pub fn channel(channel_id: &str, tab_params: Option<&str>) -> Result<ChannelPage> {
     let r = browse(channel_id, tab_params)?;
     let mut info = ChannelItem { id: channel_id.to_string(), ..Default::default() };
@@ -866,6 +901,7 @@ pub fn channel(channel_id: &str, tab_params: Option<&str>) -> Result<ChannelPage
                 .and_then(best_thumb);
         }
         banner = ph.pointer("/banner/imageBannerViewModel/image").and_then(best_thumb);
+        let mut counts: Vec<String> = Vec::new();
         if let Some(rows) = ph.pointer("/metadata/contentMetadataViewModel/metadataRows").and_then(Value::as_array) {
             for row in rows {
                 for part in row.get("metadataParts").and_then(Value::as_array).into_iter().flatten() {
@@ -873,14 +909,24 @@ pub fn channel(channel_id: &str, tab_params: Option<&str>) -> Result<ChannelPage
                         let low = t.to_lowercase();
                         if t.starts_with('@') {
                             info.handle = Some(t.to_string());
-                        } else if low.contains("subscriber") {
+                        } else if SUBSCRIBER_WORDS.iter().any(|w| low.contains(w)) {
                             info.subscribers_text = Some(t.to_string());
-                        } else if low.contains("video") {
+                        } else if VIDEO_WORDS.iter().any(|w| low.contains(w)) {
                             info.video_count_text = Some(t.to_string());
+                        } else if t.chars().any(|c| c.is_ascii_digit()) {
+                            counts.push(t.to_string());
                         }
                     }
                 }
             }
+        }
+        // a language whose words are not in the lists: handle, subscribers, videos, in that order
+        let mut counts = counts.into_iter();
+        if info.subscribers_text.is_none() {
+            info.subscribers_text = counts.next();
+        }
+        if info.video_count_text.is_none() {
+            info.video_count_text = counts.next();
         }
     } else if let Some(c4) = r.pointer("/header/c4TabbedHeaderRenderer") {
         banner = c4.get("banner").and_then(best_thumb);
@@ -1307,8 +1353,23 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
         // Only the main token works on its own; "Top chat" and "Live chat" differ
         // by one flag inside it (field 1 = 4 for top, 1 for everything).
         let first = lc.pointer("/continuations/0/reloadContinuationData/continuation").and_then(Value::as_str).map(str::to_string);
-        let top = first.clone();
-        let all = first.map(|t| t.replacen("ggEMCAQY", "ggEMCAEY", 1));
+        // The header's view selector carries a ready token for each view ("Top chat",
+        // then "Live chat"); the flag edit below is only for when it is missing.
+        let menu: Vec<String> = lc
+            .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|i| i.pointer("/continuation/reloadContinuationData/continuation").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (top, all) = match (menu.first(), menu.get(1)) {
+            (Some(t), Some(a)) => (Some(t.clone()), Some(a.clone())),
+            _ => (first.clone(), first.map(|t| t.replacen("ggEMCAQY", "ggEMCAEY", 1))),
+        };
         if let (Some(t), Some(a)) = (top, all) {
             w.live_chat = Some((t, a));
         }
@@ -2053,6 +2114,7 @@ fn chat_message(item: &Value) -> Option<ChatMessage> {
         id: r.get("id").and_then(Value::as_str).unwrap_or_default().to_string(),
         author: opt_text(r.get("authorName")).unwrap_or_default(),
         author_photo: r.get("authorPhoto").and_then(best_thumb),
+        author_channel_id: r.get("authorExternalChannelId").and_then(Value::as_str).map(str::to_string),
         text: chat_text(r.get("message")),
         role,
         verified,
@@ -2068,6 +2130,17 @@ pub fn live_chat(token: &str) -> Result<ChatBatch> {
     for a in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
         if let Some(m) = a.pointer("/addChatItemAction/item").and_then(chat_message) {
             batch.messages.push(m);
+        }
+        // a moderator removed a message, or everything by one author
+        for path in ["/removeChatItemAction/targetItemId", "/markChatItemAsDeletedAction/targetItemId"] {
+            if let Some(id) = a.pointer(path).and_then(Value::as_str) {
+                batch.removed.push(id.to_string());
+            }
+        }
+        for path in ["/removeChatItemByAuthorAction/externalChannelId", "/markChatItemsByAuthorAsDeletedAction/externalChannelId"] {
+            if let Some(id) = a.pointer(path).and_then(Value::as_str) {
+                batch.removed_authors.push(id.to_string());
+            }
         }
     }
     if let Some(next) = c.pointer("/continuations/0").and_then(Value::as_object).and_then(|o| o.values().next()) {
@@ -2139,6 +2212,49 @@ mod tile_tests {
         assert_eq!(v.channel_name, "Channel");
         assert_eq!(v.views_text.as_deref(), Some("A show • 49 episodes"));
         assert_eq!(v.playlist_id.as_deref(), Some("OLa8Qyc44XfVYUHLvQqGvlBHDYTk1cx-n6Q"));
+    }
+
+    /// On a channel's Videos tab no part links to a channel. In a language without the
+    /// word "view" in the list, the views text used to be taken for the channel name
+    /// and then dropped, so only the date showed.
+    #[test]
+    fn channel_page_lockup_keeps_views_in_ukrainian() {
+        let part = |t: &str| json!({ "text": { "content": t } });
+        let lockup = json!({
+            "contentId": "abc",
+            "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata": { "lockupMetadataViewModel": {
+                "title": { "content": "Відео" },
+                "metadata": { "contentMetadataViewModel": { "metadataRows": [
+                    { "metadataParts": [part("11 тис. переглядів"), part("3 тижні тому")] }
+                ] } }
+            } }
+        });
+        let Some(super::Item::Video(v)) = super::parse_lockup(&lockup) else { panic!("a video") };
+        assert_eq!(v.views_text.as_deref(), Some("11 тис. переглядів"));
+        assert_eq!(v.published_text.as_deref(), Some("3 тижні тому"));
+        assert_eq!(v.channel_name, "");
+    }
+
+    /// A feed lockup without a channel link keeps its channel as the first part, even if
+    /// the name starts with a digit.
+    #[test]
+    fn feed_lockup_keeps_a_channel_name_that_starts_with_a_digit() {
+        let part = |t: &str| json!({ "text": { "content": t } });
+        let lockup = json!({
+            "contentId": "abc",
+            "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+            "metadata": { "lockupMetadataViewModel": {
+                "title": { "content": "Відео" },
+                "metadata": { "contentMetadataViewModel": { "metadataRows": [
+                    { "metadataParts": [part("2xMon")] },
+                    { "metadataParts": [part("57 переглядів"), part("3 години тому")] }
+                ] } }
+            } }
+        });
+        let Some(super::Item::Video(v)) = super::parse_lockup(&lockup) else { panic!("a video") };
+        assert_eq!(v.channel_name, "2xMon");
+        assert_eq!(v.views_text.as_deref(), Some("57 переглядів"));
     }
 
     /// An ordinary tile keeps its own title, channel, views and date.

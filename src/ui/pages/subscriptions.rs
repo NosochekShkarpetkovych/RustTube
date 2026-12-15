@@ -388,18 +388,16 @@ impl Render for FeedPage {
                 }
             }).absolute().inset_0().px_6().into_any_element()
         };
+        // older videos load by themselves when the list is scrolled to its end
+        // (there used to be a button for it that took room at the bottom)
         let can_load_older = self.profile.is_none()
             && self.account_feed.as_ref().is_some_and(|feed| feed.continuation.is_some());
+        if can_load_older && !self.loading_older && !self.refreshing && near_bottom(&self.scroll, 900.0) {
+            cx.defer_in_entity(|this, cx| this.load_older(cx));
+        }
         div().size_full().flex().flex_col()
             .child(div().flex_none().px_6().pt_4().child(header))
             .child(div().relative().min_h_0().flex_1().child(scroll_viewport("feed-scroll", &self.scroll, body, window, cx)))
-            .when(can_load_older, |page| {
-                let loading = self.loading_older || self.refreshing;
-                page.child(div().flex_none().flex().justify_center().p_3().child(
-                    pill("load-older-subscriptions", Some("arrow-down"), if loading { "Refreshing…" } else { "Load older videos" }, cx)
-                        .when(!loading, |d| d.on_click(cx.listener(|this, _, _, cx| this.load_older(cx)))),
-                ))
-            })
             .into_any_element()
     }
 }

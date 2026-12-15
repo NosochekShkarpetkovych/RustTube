@@ -150,7 +150,17 @@ impl HistoryPage {
             Some(Load::Loading) => return list.child(loading_row(cx)),
             Some(Load::Error(e)) => {
                 let e = e.clone();
-                return list.child(empty_state("cloud-off", "Could not load your YouTube history", &e, cx));
+                // The way out is right here: before, the user had to go to Settings, disconnect
+                // and connect again by hand.
+                let actions = div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap_2()
+                    .child(pill("yt-hist-retry", Some("refresh-cw"), "Try again", cx).on_click(|_, _, cx| refresh_current(cx, false)))
+                    .child(pill("yt-hist-reconnect", Some("history"), "Reconnect YouTube history", cx).on_click(|_, _, cx| crate::ui::app::reconnect_web(cx)))
+                    .child(pill("yt-hist-settings", Some("settings"), "Open Settings", cx).on_click(|_, window, cx| navigate(Route::Settings, window, cx)));
+                return list.child(empty_state("cloud-off", "Could not load your YouTube history", &e, cx).child(actions));
             }
             Some(Load::Ready(videos)) => {
                 let ql = q.to_lowercase();
