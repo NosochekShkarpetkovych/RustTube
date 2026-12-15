@@ -3068,7 +3068,7 @@ impl AppView {
                     .flex_1()
                     .flex_shrink(1.)
                     .min_w(px(160.))
-                    .max_w(px(640.))
+                    .max_w(px(bar_settings.search_max_width.clamp(640, 1440) as f32))
                     .child(
                         div()
                             .flex()
@@ -3384,6 +3384,7 @@ impl AppView {
                 .flex_none()
                 .gap_1()
                 .w(px(COLLAPSED_SIDEBAR_WIDTH))
+                .h_full()
                 .px_1()
                 .pt_1()
                 .child(rail("r-home", "house", "Home", Route::Home, route == Route::Home, cx))
@@ -3393,7 +3394,7 @@ impl AppView {
                 .child(rail("r-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx))
                 .when(s.show_sidebar_settings_button, |d| d.child(rail("r-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx)));
             return if s.drag_from_sidebar {
-                super::topbar_drag::wrap(rail, self.search.clone(), window, cx).into_any_element()
+                super::topbar_drag::wrap_sidebar(rail, self.search.clone(), window, cx).into_any_element()
             } else {
                 rail.into_any_element()
             };
@@ -3561,7 +3562,7 @@ impl AppView {
             }
         }
         if s.drag_from_sidebar {
-            super::topbar_drag::wrap(col, self.search.clone(), window, cx).into_any_element()
+            super::topbar_drag::wrap_sidebar(col, self.search.clone(), window, cx).into_any_element()
         } else {
             col.into_any_element()
         }
