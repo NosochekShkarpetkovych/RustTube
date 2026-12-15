@@ -200,6 +200,34 @@ enum CapField {
     Edge,
 }
 
+thread_local! {
+    static SPEED_WHEEL_ACC: Cell<f32> = const { Cell::new(0.0) };
+}
+
+fn speed_wheel_step(delta: ScrollDelta, acc: &mut f32) -> Option<f64> {
+    const STEP: f64 = 0.05;
+    const PIXEL_THRESHOLD: f32 = 12.0;
+    match delta {
+        ScrollDelta::Lines(point) => {
+            *acc = 0.0;
+            if point.y > 0.0 { Some(STEP) } else if point.y < 0.0 { Some(-STEP) } else { None }
+        }
+        ScrollDelta::Pixels(point) => {
+            let y: f32 = point.y.into();
+            if y == 0.0 { return None; }
+            if (*acc > 0.0 && y < 0.0) || (*acc < 0.0 && y > 0.0) { *acc = 0.0; }
+            *acc += y;
+            if acc.abs() >= PIXEL_THRESHOLD {
+                let step = if *acc > 0.0 { STEP } else { -STEP };
+                *acc = 0.0;
+                Some(step)
+            } else {
+                None
+            }
+        }
+    }
+}
+
 /// Apply a quick caption look. The individual controls remain available afterwards,
 /// so a preset is only a starting point and never locks out custom styling.
 fn apply_caption_preset(s: &mut store::Settings, preset: u8) {
@@ -2004,14 +2032,21 @@ impl PlayerView {
                             cx.notify();
                         }))
                         .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
-                            let y = match ev.delta {
-                                ScrollDelta::Lines(point) => point.y,
-                                ScrollDelta::Pixels(point) => f32::from(point.y),
+                            let step = SPEED_WHEEL_ACC.with(|cell| {
+                                let mut acc = cell.get();
+                                let step = speed_wheel_step(ev.delta, &mut acc);
+                                cell.set(acc);
+                                step
+                            });
+                            let vertical = match ev.delta {
+                                ScrollDelta::Lines(point) => point.y != 0.0,
+                                ScrollDelta::Pixels(point) => f32::from(point.y) != 0.0,
                             };
-                            if y != 0.0 {
-                                cx.stop_propagation();
+                            if vertical { cx.stop_propagation(); }
+                            if let Some(step) = step {
                                 this.player.update(cx, |p, cx| {
-                                    p.step_speed_with_feedback(y > 0.0, cx);
+                                    p.set_speed(p.speed + step);
+                                    p.show_keyboard_feedback(KeyboardFeedback::Speed(p.speed), cx);
                                     cx.notify();
                                 });
                             }
