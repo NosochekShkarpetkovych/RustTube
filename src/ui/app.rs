@@ -663,8 +663,10 @@ impl Tab {
     }
 }
 
-/// A top bar button that grows in smoothly when it is switched on in Settings.
-fn appear(id: &'static str, button: impl IntoElement) -> impl IntoElement {
+/// A top-bar button that animates both into and out of the row. The wrapper
+/// remains mounted while hidden, but collapses to zero width and clips its child,
+/// so it leaves neither a gap nor a clickable hitbox behind.
+fn appear(id: &'static str, visible: bool, button: impl IntoElement) -> impl IntoElement {
     div()
         .id(id)
         .flex()
@@ -672,9 +674,12 @@ fn appear(id: &'static str, button: impl IntoElement) -> impl IntoElement {
         .overflow_hidden()
         .child(button)
         .with_animation(
-            id,
+            (id, visible),
             Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
-            |d, t| d.w(px(40. * t)).opacity(t),
+            move |d, t| {
+                let progress = if visible { t } else { 1.0 - t };
+                d.w(px(40. * progress)).opacity(progress)
+            },
         )
 }
 
@@ -3018,24 +3023,28 @@ impl AppView {
                         }
                         cx.refresh_windows();
                     })))
-                    .when(bar_settings.show_back_button, |d| d.child(appear(
+                    .child(appear(
                         "back-wrap",
+                        bar_settings.show_back_button,
                         icon_button("back", "arrow-left", cx)
                             .when(!can_back, |d| d.opacity(0.35))
                             .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
-                    )))
-                    .when(bar_settings.show_forward_button, |d| d.child(appear(
+                    ))
+                    .child(appear(
                         "forward-wrap",
+                        bar_settings.show_forward_button,
                         icon_button("forward", "arrow-right", cx)
                             .when(!can_forward, |d| d.opacity(0.35))
                             .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
-                    )))
-                    .when(roomy && bar_settings.show_refresh_button, |d| d.child(appear(
+                    ))
+                    .when(roomy, |d| d.child(appear(
                         "refresh-wrap",
+                        bar_settings.show_refresh_button,
                         icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
                     )))
-                    .when(roomy && bar_settings.show_new_tab_button, |d| d.child(appear(
+                    .when(roomy, |d| d.child(appear(
                         "new-tab-wrap",
+                        bar_settings.show_new_tab_button,
                         icon_button("new-tab", "plus", cx)
                             .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
                     )))
@@ -3160,11 +3169,12 @@ impl AppView {
                     .flex_none()
                     .items_center()
                     .gap_1()
-                    .when(bar_settings.show_download_button, |d| d.child(appear("download-wrap", self.render_dl_button(cx))))
-                    .when(bar_settings.settings_in_topbar, |d| d.child(appear(
+                    .child(appear("download-wrap", bar_settings.show_download_button, self.render_dl_button(cx)))
+                    .child(appear(
                         "settings-wrap",
+                        bar_settings.settings_in_topbar,
                         icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
-                    )))
+                    ))
                     .child(self.account_button(!wide, cx))
                     .child(drag_gap("drag-c").w_3())
                     .when(!cfg!(target_os = "macos"), |d| d.child(window_controls(maximized, cx))),
@@ -3371,6 +3381,7 @@ impl AppView {
                 )
             };
             let rail = div()
+                .id("sidebar-rail")
                 .flex()
                 .flex_col()
                 .flex_none()

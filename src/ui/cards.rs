@@ -608,6 +608,7 @@ pub fn shorts_card(v: &VideoItem, width: Pixels, cx: &mut App) -> AnyElement {
 
 pub fn video_row(v: &VideoItem, thumb_w: Pixels, cx: &mut App) -> AnyElement {
     let p = pal(cx);
+    let channel_avatar = v.channel_id.as_deref().and_then(store::cached_channel_avatar).or_else(|| v.channel_avatar.clone());
     let (title, thumb) = branded(v, cx);
     let route = watch_route(v);
     let channel_route = v.channel_id.clone().map(Route::Channel);

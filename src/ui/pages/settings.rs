@@ -1100,6 +1100,7 @@ impl SettingsPage {
             .child(row("Remember speed per channel", "", switch("rsp", s.remember_speed_per_channel, |s, v| s.remember_speed_per_channel = v, cx), cx))
             .child(row("Autoplay next video", "", switch("autoplay", s.autoplay_next, |s, v| s.autoplay_next = v, cx), cx))
             .child(row("Show autoplay button in the player", "Hides only the control; it does not turn autoplay off", switch("show-player-autoplay", s.show_player_autoplay_button, |s, v| s.show_player_autoplay_button = v, cx), cx))
+            .child(row("Show playback speed in the player bar", "Adds a copy of the speed menu; hover and use the mouse wheel to change speed", switch("show-speed-button", s.show_speed_button, |s, v| s.show_speed_button = v, cx), cx))
             .child(row("Show autoplay button above related videos", "Hides only the control; it does not turn autoplay off", switch("show-feed-autoplay", s.show_feed_autoplay_button, |s, v| s.show_feed_autoplay_button = v, cx), cx))
             .child(row("Resume where you left off", "", switch("resume", s.resume_playback, |s, v| s.resume_playback = v, cx), cx))
             .child(row("Loop videos by default", "", switch("loop", s.loop_video, |s, v| s.loop_video = v, cx), cx))

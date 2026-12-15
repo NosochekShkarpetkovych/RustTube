@@ -48,6 +48,8 @@ pub struct Settings {
     pub autoplay_next: bool,
     /// Hide the player-bar autoplay control without changing autoplay behaviour.
     pub show_player_autoplay_button: bool,
+    /// Show a copy of the gear-menu playback speed command in the player bar.
+    pub show_speed_button: bool,
     /// Hide the autoplay control above the related-video list.
     pub show_feed_autoplay_button: bool,
     pub resume_playback: bool,
@@ -235,6 +237,7 @@ impl Default for Settings {
             last_speed: None,
             autoplay_next: true,
             show_player_autoplay_button: true,
+            show_speed_button: false,
             show_feed_autoplay_button: true,
             resume_playback: true,
             volume: 80.0,

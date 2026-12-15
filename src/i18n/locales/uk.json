@@ -1028,5 +1028,12 @@
   "YouTube's selection: the most relevant messages, likely spam filtered out": "Добірка YouTube: найкорисніші повідомлення, ймовірний спам відфільтровано",
   "Every message as it arrives, nothing filtered": "Усі повідомлення в міру надходження, без фільтрів",
   "Reconnect YouTube history": "Під’єднати історію YouTube знову",
-  "Open Settings": "Відкрити налаштування"
+  "Open Settings": "Відкрити налаштування",
+  "Show playback speed in the player bar": "Показувати швидкість відтворення на панелі плеєра",
+  "Adds a copy of the speed menu; hover and use the mouse wheel to change speed": "Додає копію меню швидкості; наведіть курсор і прокручуйте колесо миші, щоб змінити швидкість",
+  "Click to choose speed; use the wheel to change it": "Натисніть, щоб вибрати швидкість, або прокручуйте колесо миші, щоб її змінити",
+  "YouTube-like": "У стилі YouTube",
+  "High contrast": "Висока контрастність",
+  "Classic yellow": "Класичні жовті",
+  "Minimal (no background)": "Мінімалістичні (без тла)"
 }

@@ -200,6 +200,42 @@ enum CapField {
     Edge,
 }
 
+/// Apply a quick caption look. The individual controls remain available afterwards,
+/// so a preset is only a starting point and never locks out custom styling.
+fn apply_caption_preset(s: &mut store::Settings, preset: u8) {
+    s.caption_font = "sans".into();
+    s.caption_size = 40;
+    s.caption_opacity = 100;
+    s.caption_bg_color = 0x000000;
+    s.caption_bg_opacity = 75;
+    s.caption_edge = "outline-shadow".into();
+    match preset {
+        // YouTube-inspired: white text on a translucent black box.
+        0 => {
+            s.caption_color = 0xFFFFFF;
+            s.caption_background = true;
+        }
+        // Strong contrast for busy or bright footage.
+        1 => {
+            s.caption_size = 52;
+            s.caption_color = 0xFFFFFF;
+            s.caption_background = true;
+            s.caption_bg_opacity = 100;
+        }
+        // Classic yellow subtitle styling.
+        2 => {
+            s.caption_color = 0xFFFF00;
+            s.caption_background = true;
+            s.caption_bg_opacity = 75;
+        }
+        // No box; rely on the text outline and shadow.
+        _ => {
+            s.caption_color = 0xFFFFFF;
+            s.caption_background = false;
+        }
+    }
+}
+
 pub struct PlayerView {
     player: Entity<Player>,
     /// Repaints "Stats for nerds" every second while it's open (one task, not one per frame)
@@ -1944,6 +1980,44 @@ impl PlayerView {
                             ),
                     )),
             )
+            .when(st.show_speed_button && !narrow && !self.pip, |d| {
+                let speed = pl.speed;
+                d.child(
+                    div()
+                        .id("c-speed")
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .min_w(px(42.))
+                        .h(px(32.))
+                        .px_2()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(hsla(0., 0., 1., 0.15)))
+                        .text_sm()
+                        .text_color(white())
+                        .child(speed_label(speed))
+                        .tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Click to choose speed; use the wheel to change it")).build(window, cx))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.menu = Some(Menu::Speed);
+                            cx.notify();
+                        }))
+                        .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                            let y = match ev.delta {
+                                ScrollDelta::Lines(point) => point.y,
+                                ScrollDelta::Pixels(point) => f32::from(point.y),
+                            };
+                            if y != 0.0 {
+                                cx.stop_propagation();
+                                this.player.update(cx, |p, cx| {
+                                    p.step_speed_with_feedback(y > 0.0, cx);
+                                    cx.notify();
+                                });
+                            }
+                        })),
+                )
+            })
             .when(!hide_time, |d| {
                 d.child(
                     div()
@@ -2538,6 +2612,25 @@ impl PlayerView {
                     rows.push((CapField::Edge, "Character edge style", translate(edge).to_string()));
                 }
                 panel = panel.child(header("Options", Menu::Captions, cx));
+                for (preset, label) in [
+                    (0u8, "YouTube-like"),
+                    (1u8, "High contrast"),
+                    (2u8, "Classic yellow"),
+                    (3u8, "Minimal (no background)"),
+                ] {
+                    panel = panel.child(row(
+                        SharedString::from(format!("caption-preset-{preset}")),
+                        Some("captions"),
+                        translate(label).into(),
+                        None,
+                        false,
+                    ).on_click(cx.listener(move |t, _, _, cx| {
+                        store::update_settings(|s| apply_caption_preset(s, preset));
+                        t.player.read(cx).restyle_captions();
+                        t.menu = Some(Menu::CaptionOptions);
+                        cx.notify();
+                    })));
+                }
                 for (i, (field, label, value)) in rows.into_iter().enumerate() {
                     panel = panel.child(row(SharedString::from(format!("co-{i}")), None, translate(label).into(), Some(value), false).on_click(cx.listener(move |t, _, _, cx| {
                         t.menu = Some(Menu::CaptionPick(field));
