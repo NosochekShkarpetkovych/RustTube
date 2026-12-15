@@ -100,6 +100,8 @@ pub struct WatchInfo {
     pub is_live: bool,
     /// Live chat continuation tokens for a running stream: (top chat, all messages).
     pub live_chat: Option<(String, String)>,
+    /// Replay continuation for a recorded stream, when YouTube exposes its old chat.
+    pub live_chat_replay: Option<String>,
     /// When watching in a playlist context.
     pub playlist: Option<WatchPlaylist>,
 }

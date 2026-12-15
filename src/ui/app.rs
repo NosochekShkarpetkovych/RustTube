@@ -426,6 +426,7 @@ pub struct MenuWindow(pub Option<AnyWindowHandle>);
 impl Global for MenuWindow {}
 
 pub fn open_menu(pos: Point<Pixels>, items: Vec<MenuItem>, window: &mut Window, cx: &mut App) {
+    crate::ui::pages::watch::clear_quick_menu(cx);
     cx.set_global(MenuWindow(Some(window.window_handle())));
     cx.set_global(OpenMenu(Some((pos, MenuContent::Items(items)))));
     cx.refresh_windows();
@@ -433,6 +434,7 @@ pub fn open_menu(pos: Point<Pixels>, items: Vec<MenuItem>, window: &mut Window, 
 
 /// Opens the video's right-click menu, styled like youtube.com's player menu.
 pub fn open_player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, window: &mut Window, cx: &mut App) {
+    crate::ui::pages::watch::clear_quick_menu(cx);
     cx.set_global(MenuWindow(Some(window.window_handle())));
     cx.set_global(OpenMenu(Some((pos, MenuContent::Player(items)))));
     cx.refresh_windows();
@@ -661,8 +663,7 @@ impl Tab {
     }
 }
 
-/// A top bar button that grows in smoothly when it is switched on in Settings,
-/// pushing what is to its right aside instead of making it jump.
+/// A top bar button that grows in smoothly when it is switched on in Settings.
 fn appear(id: &'static str, button: impl IntoElement) -> impl IntoElement {
     div()
         .id(id)
@@ -1633,6 +1634,7 @@ impl AppView {
         if crate::incognito::active() == on {
             return;
         }
+        crate::ui::pages::watch::clear_quick_menu(cx);
         cx.set_global(OpenMenu(None));
         crate::player::preview::stop(cx);
         self.dialog = None;
@@ -1822,6 +1824,7 @@ impl AppView {
             Route::Channel(id) | Route::Playlist(id) | Route::Watch { id, .. } if id.is_empty() => return,
             _ => {}
         }
+        crate::ui::pages::watch::clear_quick_menu(cx);
         cx.set_global(OpenMenu(None));
         crate::player::preview::stop(cx);
         crate::ui::image_cache::on_navigate(cx);
@@ -1877,6 +1880,7 @@ impl AppView {
             Route::Channel(id) | Route::Playlist(id) | Route::Watch { id, .. } if id.is_empty() => return,
             _ => {}
         }
+        crate::ui::pages::watch::clear_quick_menu(cx);
         cx.set_global(OpenMenu(None));
         if self.tabs.len() >= MAX_TABS {
             toast(cx, tf!("You can have up to {0} tabs open", MAX_TABS));
@@ -1899,6 +1903,7 @@ impl AppView {
         if index >= self.tabs.len() || index == self.active_tab {
             return;
         }
+        crate::ui::pages::watch::clear_quick_menu(cx);
         cx.set_global(OpenMenu(None));
         crate::player::preview::stop(cx);
         crate::ui::image_cache::on_navigate(cx);
@@ -2377,6 +2382,7 @@ impl AppView {
 
     /// Reloads the current page (the watch page keeps the player going).
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::ui::pages::watch::clear_quick_menu(cx);
         cx.set_global(OpenMenu(None));
         if let Route::Watch { id, playlist, .. } = self.route.clone() {
             let t = player(cx).read(cx).time;
@@ -2713,6 +2719,11 @@ impl AppView {
                     self.cycle_tab(if m.shift { -1 } else { 1 }, window, cx);
                     return;
                 }
+                "," if !m.shift => {
+                    // Recovery path when both visible Settings entries were hidden.
+                    self.go(Route::Settings, window, cx);
+                    return;
+                }
                 "pageup" | "pagedown" if self.tabs.len() > 1 => {
                     self.cycle_tab(if k == "pageup" { -1 } else { 1 }, window, cx);
                     return;
@@ -2739,6 +2750,7 @@ impl AppView {
                 return;
             }
             if cx.global::<OpenMenu>().0.is_some() {
+                crate::ui::pages::watch::clear_quick_menu(cx);
                 cx.set_global(OpenMenu(None));
                 cx.notify();
                 return;
@@ -3006,26 +3018,27 @@ impl AppView {
                         }
                         cx.refresh_windows();
                     })))
-                    .child(
+                    .when(bar_settings.show_back_button, |d| d.child(appear(
+                        "back-wrap",
                         icon_button("back", "arrow-left", cx)
                             .when(!can_back, |d| d.opacity(0.35))
                             .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
-                    )
-                    .child(
+                    )))
+                    .when(bar_settings.show_forward_button, |d| d.child(appear(
+                        "forward-wrap",
                         icon_button("forward", "arrow-right", cx)
                             .when(!can_forward, |d| d.opacity(0.35))
                             .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
-                    )
-                    .when(roomy, |d| {
-                        d.child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))))
-                            .when(bar_settings.show_new_tab_button, |d| {
-                                d.child(appear(
-                                    "new-tab-wrap",
-                                    icon_button("new-tab", "plus", cx)
-                                        .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
-                                ))
-                            })
-                    })
+                    )))
+                    .when(roomy && bar_settings.show_refresh_button, |d| d.child(appear(
+                        "refresh-wrap",
+                        icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
+                    )))
+                    .when(roomy && bar_settings.show_new_tab_button, |d| d.child(appear(
+                        "new-tab-wrap",
+                        icon_button("new-tab", "plus", cx)
+                            .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                    )))
                     .child(
                         div()
                             .id("logo")
@@ -3046,9 +3059,10 @@ impl AppView {
                     .flex()
                     .items_center()
                     // YouTube-width search box that gives way on narrow windows
+                    .flex_1()
                     .flex_shrink(1.)
                     .min_w(px(160.))
-                    .w(px(640.))
+                    .max_w(px(640.))
                     .child(
                         div()
                             .flex()
@@ -3146,13 +3160,11 @@ impl AppView {
                     .flex_none()
                     .items_center()
                     .gap_1()
-                    .child(self.render_dl_button(cx))
-                    .when(bar_settings.settings_in_topbar, |d| {
-                        d.child(appear(
-                            "settings-wrap",
-                            icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
-                        ))
-                    })
+                    .when(bar_settings.show_download_button, |d| d.child(appear("download-wrap", self.render_dl_button(cx))))
+                    .when(bar_settings.settings_in_topbar, |d| d.child(appear(
+                        "settings-wrap",
+                        icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
+                    )))
                     .child(self.account_button(!wide, cx))
                     .child(drag_gap("drag-c").w_3())
                     .when(!cfg!(target_os = "macos"), |d| d.child(window_controls(maximized, cx))),
@@ -3330,7 +3342,7 @@ impl AppView {
     }
 
     /// The full menu, or the compact rail of the main destinations.
-    fn render_sidebar(&mut self, full: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_sidebar(&mut self, full: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let route = self.route.clone();
         let s = store::settings_snapshot();
@@ -3358,7 +3370,7 @@ impl AppView {
                     cx,
                 )
             };
-            return div()
+            let rail = div()
                 .flex()
                 .flex_col()
                 .flex_none()
@@ -3371,8 +3383,12 @@ impl AppView {
                 .child(rail("r-subs", "tv", "Subscriptions", Route::Subscriptions, route == Route::Subscriptions, cx))
                 .child(rail("r-you", "circle-user", "You", Route::Library, route == Route::Library, cx))
                 .child(rail("r-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx))
-                .when(!s.settings_in_topbar, |d| d.child(rail("r-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx)))
-                .into_any_element();
+                .when(s.show_sidebar_settings_button, |d| d.child(rail("r-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx)));
+            return if s.drag_from_sidebar {
+                super::topbar_drag::wrap(rail, self.search.clone(), window, cx).into_any_element()
+            } else {
+                rail.into_any_element()
+            };
         }
         // one row: icon (or avatar) + label, YouTube-like density
         let row = |id: SharedString, lead: AnyElement, label: String, active: bool| {
@@ -3467,7 +3483,7 @@ impl AppView {
             col = col.child(entry("s-account-liked", "thumbs-up", "Liked videos", liked, active, cx));
         }
         col = col.child(entry("s-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx));
-        if !s.settings_in_topbar {
+        if s.show_sidebar_settings_button {
             col = col.child(entry("s-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx));
         }
 
@@ -3536,21 +3552,20 @@ impl AppView {
                 ));
             }
         }
-        if s.settings_in_topbar {
-            col = col
-                .child(sep())
-                .child(entry("s-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx));
+        if s.drag_from_sidebar {
+            super::topbar_drag::wrap(col, self.search.clone(), window, cx).into_any_element()
+        } else {
+            col.into_any_element()
         }
-        col.into_any_element()
     }
 
     /// The sidebar as a slide-over (watch pages and narrow windows).
-    fn render_drawer(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.drawer_open || !self.menu_is_drawer(window) {
             return None;
         }
         let p = pal(cx);
-        let side = self.render_sidebar(true, cx);
+        let side = self.render_sidebar(true, window, cx);
         Some(
             div()
                 .absolute()
@@ -4386,7 +4401,7 @@ impl Render for AppView {
                 // on watch pages and very narrow windows the menu is only the drawer (like YouTube)
                 None
             } else {
-                Some(self.render_sidebar(ui.sidebar_open && vp.width >= px(RAIL_BELOW), cx))
+                Some(self.render_sidebar(ui.sidebar_open && vp.width >= px(RAIL_BELOW), window, cx))
             };
             let incognito_banner = crate::incognito::active().then(|| {
                 div()
@@ -4779,6 +4794,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                     .child(icon(it.icon).size_5().text_color(p.text))
                     .child(it.label.clone())
                     .on_click(move |_, window, cx| {
+                        crate::ui::pages::watch::clear_quick_menu(cx);
                         cx.set_global(OpenMenu(None));
                         act(window, cx);
                         cx.refresh_windows();
@@ -4802,6 +4818,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                     .border_color(p.border)
                     .shadow_xl()
                     .on_mouse_down_out(|_, _, cx| {
+                        crate::ui::pages::watch::clear_quick_menu(cx);
                         cx.set_global(OpenMenu(None));
                         cx.refresh_windows();
                     })
@@ -4835,6 +4852,7 @@ fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, max_h: Pixels) -> AnyEl
                     .child(div().flex_1().pr_4().child(it.label.clone()))
                     .when_some(it.checked, |d, on| d.child(menu_checkbox(on)))
                     .on_click(move |_, window, cx| {
+                        crate::ui::pages::watch::clear_quick_menu(cx);
                         cx.set_global(OpenMenu(None));
                         act(window, cx);
                         cx.refresh_windows();
@@ -4854,6 +4872,7 @@ fn player_menu(pos: Point<Pixels>, items: Vec<MenuItem>, max_h: Pixels) -> AnyEl
                 // youtube.com blurs what's behind its 60% black; without a blur, a darker fill keeps it readable
                 .bg(hsla(0., 0., 0.08, 0.9))
                 .on_mouse_down_out(|_, _, cx| {
+                    crate::ui::pages::watch::clear_quick_menu(cx);
                     cx.set_global(OpenMenu(None));
                     cx.refresh_windows();
                 })

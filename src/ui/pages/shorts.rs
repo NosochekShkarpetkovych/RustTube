@@ -1187,7 +1187,7 @@ impl Render for ShortsPage {
                                 navigate(Route::Channel(c), window, cx);
                             }
                         })
-                        .child(avatar(v.channel_avatar.as_deref(), px(36.), &v.channel_name, cx))
+                        .child(avatar(v.channel_id.as_deref().and_then(store::cached_channel_avatar).as_deref().or(v.channel_avatar.as_deref()), px(36.), &v.channel_name, cx))
                         .child(
                             div()
                                 .flex()

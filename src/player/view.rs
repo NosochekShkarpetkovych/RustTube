@@ -240,6 +240,8 @@ pub struct PlayerView {
     hover_annotation: Option<String>,
     /// whether the controls were showing at the last render (see `render`)
     controls_shown: bool,
+    /// Whether the time readout shows remaining time instead of elapsed time.
+    show_remaining_time: bool,
     _sub: Subscription,
 }
 
@@ -272,6 +274,7 @@ impl PlayerView {
             area: Rc::new(Cell::new(Bounds::default())),
             hover_annotation: None,
             controls_shown: true,
+            show_remaining_time: false,
             _sub: sub,
         }
     }
@@ -1635,7 +1638,7 @@ impl PlayerView {
         let vol_open = !narrow || self.vol_hover || self.drag_vol;
         let hide_time = narrow && vol_open && bar_w < 400.0;
         let compact = bar_w > 0.0 && bar_w < 760.0;
-        let label_jump = bar_w >= 900.0;
+        let label_jump = bar_w >= 900.0 && !st.jump_ahead_compact;
 
         // seek bar: one segment per chapter (2px gaps), hovered chapter grows
         let active = hover.is_some() || self.drag_seek.is_some();
@@ -1847,7 +1850,24 @@ impl PlayerView {
                 }))
                 .into_any_element()
         } else {
-            format!("{} / {}", format_duration(time as u64), format_duration(duration as u64)).into_any_element()
+            let current = if self.show_remaining_time {
+                format!("-{}", format_duration((duration - time).max(0.0) as u64))
+            } else {
+                format_duration(time.max(0.0) as u64)
+            };
+            div()
+                .id("c-time")
+                .cursor_pointer()
+                .hover(|s| s.bg(hsla(0., 0., 1., 0.12)))
+                .rounded_md()
+                .px_1()
+                .child(format!("{} / {}", current, format_duration(duration.max(0.0) as u64)))
+                .tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Click to switch elapsed / remaining time")).build(window, cx))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_remaining_time = !this.show_remaining_time;
+                    cx.notify();
+                }))
+                .into_any_element()
         };
 
         let left = div()
@@ -1976,8 +1996,8 @@ impl PlayerView {
                         .items_center()
                         .justify_center()
                         .gap_1()
-                        .h_8()
-                        .px_2()
+                        .h(if st.jump_ahead_compact { px(28.) } else { px(32.) })
+                        .px(if st.jump_ahead_compact { px(1.) } else { px(2.) })
                         .when(label_jump, |button| button.px_3())
                         .rounded_full()
                         .bg(hsla(0., 0., 1., 0.14))
@@ -1996,8 +2016,8 @@ impl PlayerView {
             })
             // youtube.com's bar, right side: Autoplay, Subtitles/CC, Settings, Miniplayer,
             // Theater, Fullscreen
-            .when(!self.pip && !narrow && !ui.shorts, |d| {
-                let on = store::settings_snapshot().autoplay_next;
+            .when(!self.pip && !narrow && !ui.shorts && st.show_player_autoplay_button, |d| {
+                let on = st.autoplay_next;
                 d.child(
                     div()
                         .id("c-autoplay")

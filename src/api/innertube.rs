@@ -1349,7 +1349,14 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
             w.comments_sort = (tok(0), tok(1));
         }
     }
-    if let Some(lc) = find(&r, "liveChatRenderer").filter(|lc| !lc.get("isReplay").and_then(Value::as_bool).unwrap_or(false)) {
+    if let Some(replay) = find(&r, "liveChatRenderer").filter(|lc| lc.get("isReplay").and_then(Value::as_bool).unwrap_or(!w.is_live)) {
+        w.live_chat_replay = replay
+            .pointer("/continuations/0/reloadContinuationData/continuation")
+            .or_else(|| replay.pointer("/continuations/0/liveChatReplayContinuationData/continuation"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+    }
+    if let Some(lc) = find(&r, "liveChatRenderer").filter(|lc| !lc.get("isReplay").and_then(Value::as_bool).unwrap_or(!w.is_live)) {
         // Only the main token works on its own; "Top chat" and "Live chat" differ
         // by one flag inside it (field 1 = 4 for top, 1 for everything).
         let first = lc.pointer("/continuations/0/reloadContinuationData/continuation").and_then(Value::as_str).map(str::to_string);
@@ -2120,6 +2127,38 @@ fn chat_message(item: &Value) -> Option<ChatMessage> {
         verified,
         paid,
     })
+}
+
+/// One poll of a recorded stream's live-chat replay. `player_offset_ms` is the
+/// current playback position, so YouTube can return the messages around that point.
+pub fn live_chat_replay(token: &str, player_offset_ms: u64) -> Result<ChatBatch> {
+    let r = call(
+        "live_chat/get_live_chat_replay",
+        json!({
+            "continuation": token,
+            "currentPlayerState": { "playerOffsetMs": player_offset_ms.to_string() },
+        }),
+    )?;
+    let c = r.pointer("/continuationContents/liveChatContinuation").ok_or_else(|| anyhow!("chat replay is unavailable"))?;
+    let mut batch = ChatBatch { timeout_ms: 1000, ..Default::default() };
+    for action in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
+        let mut nested = Vec::new();
+        find_all(action, "replayChatItemAction", &mut nested);
+        for replay_action in nested {
+            let mut items = Vec::new();
+            find_all(replay_action, "addChatItemAction", &mut items);
+            for item in items {
+                if let Some(message) = item.pointer("/item").and_then(chat_message) {
+                    batch.messages.push(message);
+                }
+            }
+        }
+    }
+    if let Some(next) = c.pointer("/continuations/0/liveChatReplayContinuationData") {
+        batch.next = next.get("continuation").and_then(Value::as_str).map(str::to_string);
+        batch.timeout_ms = next.get("timeoutMs").and_then(Value::as_u64).unwrap_or(1000);
+    }
+    Ok(batch)
 }
 
 /// One poll of a live chat. Reading needs no account.

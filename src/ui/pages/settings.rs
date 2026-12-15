@@ -878,6 +878,7 @@ impl SettingsPage {
             ))
             .child(row("Most replayed graph", "Heat line above the seek bar", switch("heat", s.show_heatmap, |s, v| s.show_heatmap = v, cx), cx))
             .child(row("Jump ahead", "Button to skip to the most replayed part", switch("jump", s.jump_ahead, |s, v| s.jump_ahead = v, cx), cx))
+            .child(row("Compact Jump ahead button", "Show the icon without its text label", switch("jump-compact", s.jump_ahead_compact, |s, v| s.jump_ahead_compact = v, cx), cx))
             .child(row("Enhanced bitrate", "Picks the highest-bitrate stream YouTube offers for the chosen quality", switch("ebr", s.enhanced_bitrate, |s, v| s.enhanced_bitrate = v, cx), cx))
             .child(row("Ambient mode", "Soft glow of the video's colors around the player", switch("amb", s.ambient_mode, |s, v| s.ambient_mode = v, cx), cx))
             .child(row(
@@ -1037,6 +1038,12 @@ impl SettingsPage {
                 switch("tbar", s.always_show_tab_bar, |s, v| s.always_show_tab_bar = v, cx),
                 cx,
             ))
+            .child(row(
+                "Drag the window from the left sidebar",
+                "When enabled, dragging from the sidebar moves the window; a short click still activates its button",
+                switch("drag-sidebar", s.drag_from_sidebar, |s, v| s.drag_from_sidebar = v, cx),
+                cx,
+            ))
             .when(cfg!(windows), |card| card.child(row(
                 "Minimize to tray",
                 "Keep ShkarpetTube open in the Windows notification area when you minimize or close it",
@@ -1092,6 +1099,8 @@ impl SettingsPage {
             .child(row("Remember speed across videos", "", switch("rspeed", s.remember_speed, |s, v| s.remember_speed = v, cx), cx))
             .child(row("Remember speed per channel", "", switch("rsp", s.remember_speed_per_channel, |s, v| s.remember_speed_per_channel = v, cx), cx))
             .child(row("Autoplay next video", "", switch("autoplay", s.autoplay_next, |s, v| s.autoplay_next = v, cx), cx))
+            .child(row("Show autoplay button in the player", "Hides only the control; it does not turn autoplay off", switch("show-player-autoplay", s.show_player_autoplay_button, |s, v| s.show_player_autoplay_button = v, cx), cx))
+            .child(row("Show autoplay button above related videos", "Hides only the control; it does not turn autoplay off", switch("show-feed-autoplay", s.show_feed_autoplay_button, |s, v| s.show_feed_autoplay_button = v, cx), cx))
             .child(row("Resume where you left off", "", switch("resume", s.resume_playback, |s, v| s.resume_playback = v, cx), cx))
             .child(row("Loop videos by default", "", switch("loop", s.loop_video, |s, v| s.loop_video = v, cx), cx))
             .child(row("Audio only mode", "", switch("ao", s.audio_only, |s, v| s.audio_only = v, cx), cx))
@@ -1388,8 +1397,13 @@ impl SettingsPage {
                     .child(row("Hide chapters", "", switch("hch", s.hide_chapters, |s, v| s.hide_chapters = v, cx), cx))
                     .child(row("Hide Explore / trending", "", switch("he", s.hide_explore, |s, v| s.hide_explore = v, cx), cx))
                     .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx))
+                    .child(row("Show Back button in the top bar", "", switch("sback", s.show_back_button, |s, v| s.show_back_button = v, cx), cx))
+                    .child(row("Show Forward button in the top bar", "", switch("sfwd", s.show_forward_button, |s, v| s.show_forward_button = v, cx), cx))
+                    .child(row("Show Refresh button in the top bar", "", switch("srefresh", s.show_refresh_button, |s, v| s.show_refresh_button = v, cx), cx))
                     .child(row("Show the “+” (new tab) button in the top bar", "", switch("snt", s.show_new_tab_button, |s, v| s.show_new_tab_button = v, cx), cx))
-                    .child(row("Settings button in the top bar", "Off: Settings moves to the menu on the left, under Downloads", switch("sit", s.settings_in_topbar, |s, v| s.settings_in_topbar = v, cx), cx)),
+                    .child(row("Show Downloads button in the top bar", "", switch("sdl", s.show_download_button, |s, v| s.show_download_button = v, cx), cx))
+                    .child(row("Settings button in the top bar", "", switch("sit", s.settings_in_topbar, |s, v| s.settings_in_topbar = v, cx), cx))
+                    .child(row("Settings entry in the left sidebar", "Keep this on if you also hide the top-bar settings button", switch("sside", s.show_sidebar_settings_button, |s, v| s.show_sidebar_settings_button = v, cx), cx)),
             )
             .child({
                 let (ok, failed) = crate::stopru::counts();
