@@ -2008,51 +2008,6 @@ impl PlayerView {
                             ),
                     )),
             )
-            .when(st.show_speed_button && bar_w >= 400.0 && !self.pip, |d| {
-                let speed = pl.speed;
-                d.child(
-                    div()
-                        .id("c-speed")
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .min_w(px(42.))
-                        .h(px(32.))
-                        .px_2()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .hover(|s| s.bg(hsla(0., 0., 1., 0.15)))
-                        .text_sm()
-                        .text_color(white())
-                        .child(speed_label(speed))
-                        .tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Click to choose speed; use the wheel to change it")).build(window, cx))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.menu = Some(Menu::Speed);
-                            cx.notify();
-                        }))
-                        .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
-                            let step = SPEED_WHEEL_ACC.with(|cell| {
-                                let mut acc = cell.get();
-                                let step = speed_wheel_step(ev.delta, &mut acc);
-                                cell.set(acc);
-                                step
-                            });
-                            let vertical = match ev.delta {
-                                ScrollDelta::Lines(point) => point.y != 0.0,
-                                ScrollDelta::Pixels(point) => f32::from(point.y) != 0.0,
-                            };
-                            if vertical { cx.stop_propagation(); }
-                            if let Some(step) = step {
-                                this.player.update(cx, |p, cx| {
-                                    p.set_speed(p.speed + step);
-                                    p.show_keyboard_feedback(KeyboardFeedback::Speed(p.speed), cx);
-                                    cx.notify();
-                                });
-                            }
-                        })),
-                )
-            })
             .when(!hide_time, |d| {
                 d.child(
                     div()
@@ -2120,6 +2075,51 @@ impl PlayerView {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.player.update(cx, |p, _| p.seek_to(t));
                             this.poke(cx);
+                        })),
+                )
+            })
+            .when(st.show_speed_button && bar_w >= 400.0 && !self.pip, |d| {
+                let speed = pl.speed;
+                d.child(
+                    div()
+                        .id("c-speed")
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .min_w(px(42.))
+                        .h(px(32.))
+                        .px_2()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(hsla(0., 0., 1., 0.15)))
+                        .text_sm()
+                        .text_color(white())
+                        .child(speed_label(speed))
+                        .tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Click to choose speed; use the wheel to change it")).build(window, cx))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.menu = Some(Menu::Speed);
+                            cx.notify();
+                        }))
+                        .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                            let step = SPEED_WHEEL_ACC.with(|cell| {
+                                let mut acc = cell.get();
+                                let step = speed_wheel_step(ev.delta, &mut acc);
+                                cell.set(acc);
+                                step
+                            });
+                            let vertical = match ev.delta {
+                                ScrollDelta::Lines(point) => point.y != 0.0,
+                                ScrollDelta::Pixels(point) => f32::from(point.y) != 0.0,
+                            };
+                            if vertical { cx.stop_propagation(); }
+                            if let Some(step) = step {
+                                this.player.update(cx, |p, cx| {
+                                    p.set_speed(p.speed + step);
+                                    p.show_keyboard_feedback(KeyboardFeedback::Speed(p.speed), cx);
+                                    cx.notify();
+                                });
+                            }
                         })),
                 )
             })
