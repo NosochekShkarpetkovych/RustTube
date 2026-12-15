@@ -238,6 +238,7 @@ impl Default for Settings {
             autoplay_next: true,
             show_player_autoplay_button: true,
             show_speed_button: false,
+            search_max_width: 960,
             show_feed_autoplay_button: true,
             resume_playback: true,
             volume: 80.0,
