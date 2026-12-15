@@ -1050,6 +1050,12 @@ impl SettingsPage {
                 self.choice("search-width", &[(640u32, "640 px"), (800, "800 px"), (960, "960 px"), (1120, "1120 px"), (1280, "1280 px"), (1440, "1440 px")], s.search_max_width, |s, v| s.search_max_width = v, cx),
                 cx,
             ))
+            .child(row(
+                "Edit top bar layout",
+                "When enabled, drag top-bar controls onto one another to reorder them. Turn it off when finished.",
+                switch("toolbar-edit-mode", s.toolbar_edit_mode, |s, v| s.toolbar_edit_mode = v, cx),
+                cx,
+            ))
             .when(cfg!(windows), |card| card.child(row(
                 "Minimize to tray",
                 "Keep ShkarpetTube open in the Windows notification area when you minimize or close it",
