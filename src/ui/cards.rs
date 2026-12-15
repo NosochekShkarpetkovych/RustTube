@@ -695,7 +695,6 @@ pub fn compact_row_with(v: &VideoItem, active: bool, on_click: Option<Arc<dyn Fn
 pub fn compact_row(v: &VideoItem, thumb_size: Size<Pixels>, active: bool, on_click: Option<Arc<dyn Fn(&mut Window, &mut App)>>, extra: impl Into<MenuExtra>, cx: &mut App) -> AnyElement {
     let extra = extra.into();
     let p = pal(cx);
-    let channel_avatar = v.channel_id.as_deref().and_then(store::cached_channel_avatar).or_else(|| v.channel_avatar.clone());
     let (title, thumb) = branded(v, cx);
     let thumb = if thumb == v.thumbnail {
         v.compact_thumbnail.clone().unwrap_or(thumb)

@@ -674,7 +674,7 @@ fn appear(id: &'static str, visible: bool, button: impl IntoElement) -> impl Int
         .overflow_hidden()
         .child(button)
         .with_animation(
-            (id, visible),
+            (id, visible as u64),
             Animation::new(std::time::Duration::from_millis(180)).with_easing(ease_out_quint()),
             move |d, t| {
                 let progress = if visible { t } else { 1.0 - t };
