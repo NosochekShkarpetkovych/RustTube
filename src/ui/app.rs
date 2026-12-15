@@ -3121,8 +3121,8 @@ impl AppView {
             .with_spring(
                 "search-field-max-width",
                 SpringAnimation::new(SpringConfig::new(900.0, 60.0, 1.0))
-                    .to(bar_settings.search_max_width.clamp(640, 1440) as f32),
-                |d, width| d.max_w(px(width.clamp(640.0, 1440.0))),
+                    .to(bar_settings.search_max_width.clamp(640, 1600) as f32),
+                |d, width| d.max_w(px(width.clamp(640.0, 1600.0))),
             )
             .child(
                 div()
