@@ -476,6 +476,7 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
     let channel_route = v.channel_id.clone().map(Route::Channel);
     let meta = meta_line(v);
     let show_avatar = show_channel && !store::settings_snapshot().hide_channel_avatars;
+    let channel_avatar = v.channel_id.as_deref().and_then(store::cached_channel_avatar).or_else(|| v.channel_avatar.clone());
     div()
         .id(SharedString::from(format!("vc-{}", v.id)))
         .on_hover(prefetch_hover(&v.id))
@@ -512,7 +513,7 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
                                     navigate(r, window, cx);
                                 }
                             })
-                            .child(avatar(v.channel_avatar.as_deref(), px(36.), &v.channel_name, cx)),
+                            .child(avatar(channel_avatar.as_deref(), px(36.), &v.channel_name, cx)),
                     )
                 })
                 .child(
@@ -607,6 +608,7 @@ pub fn shorts_card(v: &VideoItem, width: Pixels, cx: &mut App) -> AnyElement {
 
 pub fn video_row(v: &VideoItem, thumb_w: Pixels, cx: &mut App) -> AnyElement {
     let p = pal(cx);
+    let channel_avatar = v.channel_id.as_deref().and_then(store::cached_channel_avatar).or_else(|| v.channel_avatar.clone());
     let (title, thumb) = branded(v, cx);
     let route = watch_route(v);
     let channel_route = v.channel_id.clone().map(Route::Channel);
@@ -667,7 +669,7 @@ pub fn video_row(v: &VideoItem, thumb_w: Pixels, cx: &mut App) -> AnyElement {
                                     navigate(r, window, cx);
                                 }
                             })
-                            .child(avatar(v.channel_avatar.as_deref(), px(24.), &v.channel_name, cx))
+                            .child(avatar(channel_avatar.as_deref(), px(24.), &v.channel_name, cx))
                             .child(gpui_kit::base::SelectableText::new(SharedString::from(format!("vrcn-{}", v.id)), v.channel_name.clone())),
                     )
                 })

@@ -46,6 +46,12 @@ pub struct Settings {
     pub remember_speed: bool,
     pub last_speed: Option<f64>,
     pub autoplay_next: bool,
+    /// Hide the player-bar autoplay control without changing autoplay behaviour.
+    pub show_player_autoplay_button: bool,
+    /// Show a copy of the gear-menu playback speed command in the player bar.
+    pub show_speed_button: bool,
+    /// Hide the autoplay control above the related-video list.
+    pub show_feed_autoplay_button: bool,
     pub resume_playback: bool,
     pub volume: f64,
     pub hwdec: bool,
@@ -79,10 +85,17 @@ pub struct Settings {
     pub hide_channel_avatars: bool,
     pub hide_chapters: bool,
     pub hide_explore: bool,
-    /// the "+" (new tab) button in the top bar
+    /// Independent visibility controls for the top bar.
+    pub show_back_button: bool,
+    pub show_forward_button: bool,
+    pub show_refresh_button: bool,
     pub show_new_tab_button: bool,
-    /// the settings gear in the top bar; off puts Settings under Downloads in the menu
+    pub show_download_button: bool,
+    /// The settings entry in the top bar and sidebar are independent.
     pub settings_in_topbar: bool,
+    pub show_sidebar_settings_button: bool,
+    /// Allow a click-and-drag gesture to move the app window from the sidebar.
+    pub drag_from_sidebar: bool,
     pub blocked_keywords: Vec<String>,
     /// (channel_id, name)
     pub blocked_channels: Vec<(String, String)>,
@@ -139,6 +152,8 @@ pub struct Settings {
     // Premium-style features
     pub show_heatmap: bool,
     pub jump_ahead: bool,
+    /// Use a smaller icon-only Jump ahead control.
+    pub jump_ahead_compact: bool,
     pub enhanced_bitrate: bool,
     /// Connect to YouTube over IPv4 only. Many ISPs' IPv6 ranges get the
     /// "confirm you're not a bot" wall while IPv4 from the same line doesn't.
@@ -221,6 +236,9 @@ impl Default for Settings {
             remember_speed: true,
             last_speed: None,
             autoplay_next: true,
+            show_player_autoplay_button: true,
+            show_speed_button: false,
+            show_feed_autoplay_button: true,
             resume_playback: true,
             volume: 80.0,
             hwdec: true,
@@ -253,8 +271,14 @@ impl Default for Settings {
             hide_channel_avatars: false,
             hide_chapters: false,
             hide_explore: false,
+            show_back_button: true,
+            show_forward_button: true,
+            show_refresh_button: true,
             show_new_tab_button: true,
+            show_download_button: true,
             settings_in_topbar: true,
+            show_sidebar_settings_button: true,
+            drag_from_sidebar: false,
             blocked_keywords: Vec::new(),
             blocked_channels: Vec::new(),
             hidden_videos: Vec::new(),
@@ -299,6 +323,7 @@ impl Default for Settings {
             sb_user_id: String::new(),
             show_heatmap: true,
             jump_ahead: true,
+            jump_ahead_compact: false,
             enhanced_bitrate: false,
             ipv4_only: true,
             background_play: true,
@@ -772,6 +797,32 @@ pub fn is_subscribed(channel_id: &str) -> bool {
         .ok()
         .flatten()
         .is_some()
+}
+
+static CHANNEL_AVATARS: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
+
+/// Keep the best-known channel avatar for this session. Feed cards sometimes
+/// arrive without an avatar (or with an older URL); visiting the channel page
+/// refreshes this mapping for every card belonging to that channel.
+pub fn remember_channel_avatar(channel_id: &str, avatar: Option<&str>) {
+    if channel_id.is_empty() {
+        return;
+    }
+    let Some(avatar) = avatar.filter(|u| !u.is_empty()) else {
+        return;
+    };
+    CHANNEL_AVATARS
+        .get_or_init(|| RwLock::new(HashMap::new()))
+        .write()
+        .insert(channel_id.to_string(), avatar.to_string());
+}
+
+pub fn cached_channel_avatar(channel_id: &str) -> Option<String> {
+    CHANNEL_AVATARS
+        .get_or_init(|| RwLock::new(HashMap::new()))
+        .read()
+        .get(channel_id)
+        .cloned()
 }
 
 pub fn subscribe(channel_id: &str, name: &str, avatar: Option<&str>) {

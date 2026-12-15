@@ -46,7 +46,7 @@ pub(super) fn wrap(
                         }
                         gesture.set(Gesture::Moving);
                         gpui_kit::base::TextSelection::end(window, cx);
-                        window.start_window_move();
+                        crate::ui::pip::begin_window_move(window);
                         cx.stop_propagation();
                     }
                     Gesture::Moving => cx.stop_propagation(),

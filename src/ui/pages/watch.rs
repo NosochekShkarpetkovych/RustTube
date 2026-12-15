@@ -20,6 +20,8 @@ struct LiveChat {
     error: Option<String>,
     /// "Top chat" (YouTube's filtered view) or every message
     top: bool,
+    /// This is a recorded stream's replay, not the current live chat.
+    replay: bool,
     hidden: bool,
     /// bumped to stop the running poll loop when switching views
     generation: u64,
@@ -222,6 +224,7 @@ impl WatchPage {
             messages: Vec::new(),
             error: None,
             top: true,
+            replay: false,
             hidden: false,
             generation: 0,
             sending: false,
@@ -234,18 +237,33 @@ impl WatchPage {
 
     /// Starts (or restarts, after a view switch) polling the live chat.
     fn start_chat(&mut self, cx: &mut Context<Self>) {
-        let Some((top_tok, all_tok)) = self.info.ready().and_then(|w| w.live_chat.clone()) else { return };
+        let Some(info) = self.info.ready() else { return };
+        let replay_token = info.live_chat_replay.clone();
+        let live_tokens = info.live_chat.clone();
+        let offset_ms = (self.player.read(cx).time.max(0.0) * 1000.0) as u64;
         let Some(chat) = &mut self.chat else { return };
+        let replay = chat.replay;
+        let mut token = if replay {
+            let Some(token) = replay_token else { return };
+            token
+        } else {
+            let Some((top, all)) = live_tokens else { return };
+            if chat.top { top } else { all }
+        };
         chat.generation += 1;
         chat.messages.clear();
         chat.error = None;
         chat.token = None;
         let generation = chat.generation;
-        let mut token = if chat.top { top_tok } else { all_tok };
         cx.spawn(async move |this, cx| {
             loop {
                 let t = token.clone();
-                let res = blocking(move || innertube::live_chat(&t)).await;
+                let current_offset_ms = this
+                    .update(cx, |this, cx| (this.player.read(cx).time.max(0.0) * 1000.0) as u64)
+                    .unwrap_or(offset_ms);
+                let res = blocking(move || {
+                    if replay { innertube::live_chat_replay(&t, current_offset_ms) } else { innertube::live_chat(&t) }
+                }).await;
                 let mut wait = 5000;
                 let keep_going = this
                     .update(cx, |this, cx| {
@@ -281,7 +299,7 @@ impl WatchPage {
                                         true
                                     }
                                     None => {
-                                        chat.error = Some("Chat has ended".into());
+                                        chat.error = Some(if replay { "Chat replay has ended" } else { "Chat has ended" }.into());
                                         false
                                     }
                                 }
@@ -344,10 +362,12 @@ impl WatchPage {
     }
 
     fn render_chat(&mut self, height: Option<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let live = self.info.ready().map(|w| w.live_chat.is_some()).unwrap_or(false);
+        let (live, replay_available) = self.info.ready()
+            .map(|w| (w.live_chat.is_some(), w.live_chat_replay.is_some()))
+            .unwrap_or_default();
         let p = pal(cx);
         let chat = self.chat.as_ref()?;
-        if !live {
+        if !live && !replay_available {
             return None;
         }
         let header = div()
@@ -358,23 +378,30 @@ impl WatchPage {
             .py_2()
             .border_b_1()
             .border_color(p.border)
-            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate("Live chat")))
-            .child(chip("chat-top", translate("Top chat"), chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("YouTube's selection: the most relevant messages, likely spam filtered out")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate(if chat.replay { "Chat replay" } else { "Live chat" })))
+            .when(live && !chat.replay, |d| d.child(chip("chat-top", translate("Top chat"), chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("YouTube's selection: the most relevant messages, likely spam filtered out")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if !c.top {
                         c.top = true;
                         this.start_chat(cx);
                     }
                 }
-            })))
-            .child(chip("chat-all", translate("All messages"), !chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("Every message as it arrives, nothing filtered")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
+            }))))
+            .when(live && !chat.replay, |d| d.child(chip("chat-all", translate("All messages"), !chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("Every message as it arrives, nothing filtered")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if c.top {
                         c.top = false;
                         this.start_chat(cx);
                     }
                 }
-            })))
+            }))))
+            .when(replay_available, |d| d.child(chip("chat-replay", translate("Replay chat"), chat.replay, cx).on_click(cx.listener(|this, _, _, cx| {
+                let should_start = this.chat.as_ref().is_some_and(|chat| !chat.replay);
+                if should_start {
+                    if let Some(chat) = &mut this.chat { chat.replay = true; }
+                    this.start_chat(cx);
+                }
+            }))))
             .child(
                 icon_button("chat-hide", if chat.hidden { "chevron-down" } else { "chevron-up" }, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -453,7 +480,9 @@ impl WatchPage {
             list = list.child(div().py_2().text_xs().text_color(p.text3).child(translate(e).to_string()));
         }
         let signed_in = crate::api::auth::signed_in();
-        let chat_placeholder = if crate::incognito::active() {
+        let chat_placeholder = if chat.replay {
+            "Chat replay is read-only"
+        } else if crate::incognito::active() {
             "Turn off Incognito to chat"
         } else if signed_in {
             "Chat…"
@@ -478,7 +507,7 @@ impl WatchPage {
                     }
                 })))
             });
-        panel = panel.child(nested_scroll("chat-wrap", list)).child(input_row);
+        panel = panel.child(nested_scroll("chat-wrap", list)).when(live && !chat.replay, |d| d.child(input_row));
         Some(panel.into_any_element())
     }
 
@@ -503,6 +532,7 @@ impl WatchPage {
             let _ = this.update(cx, |this, cx| {
                 match info {
                     Ok(w) => {
+                        store::remember_channel_avatar(&w.channel.id, w.channel.avatar.as_deref());
                         let s = store::settings_snapshot();
                         let pl = this.player.clone();
                         let chapters = w.chapters.clone();
@@ -558,7 +588,7 @@ impl WatchPage {
                             }
                         });
                         let comments_token = w.comments_token.clone();
-                        let has_chat = w.live_chat.is_some();
+                        let has_chat = w.live_chat.is_some() || w.live_chat_replay.is_some();
                         if let (Some(pid), Some(list)) = (this.playlist_id.clone(), w.playlist.as_ref()) {
                             crate::ui::music::note_playlist_title(&pid, &list.title, cx);
                         }
@@ -853,6 +883,8 @@ impl WatchPage {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
+                            .min_w_0()
                             .items_center()
                             .gap_2()
                             .child(
@@ -1324,6 +1356,8 @@ impl WatchPage {
     /// `thread`: draw the thread line down from the avatar (replies hang below).
     fn render_comment_t(&mut self, c: &Comment, is_reply: bool, thread: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
+        let creator_avatar = self.info.ready().map(|w| w.channel.avatar.clone()).flatten();
+        let creator_name = self.info.ready().map(|w| w.channel.name.clone()).unwrap_or_default();
         let cid = c.id.clone();
         let token = c.replies_token.clone();
         let replies = self.replies.get(&c.id);
@@ -1400,7 +1434,23 @@ impl WatchPage {
                                 d.child(pill(SharedString::from(format!("comment-reply-{}", id)), None, "Reply", cx)
                                     .on_click(cx.listener(move |this, _, window, cx| this.compose_comment(Some(id.clone()), params.clone(), window, cx))))
                             })
-                            .when(c.hearted, |d| d.child(icon("heart").size_4().text_color(rgb(0xff0033)))),
+                            .when(c.hearted, |d| d.child(
+                                div()
+                                    .relative()
+                                    .flex_none()
+                                    .size(px(24.))
+                                    .child(icon("heart").size(px(24.)).text_color(rgb(0xff0033)))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .left(px(6.))
+                                            .top(px(6.))
+                                            .size(px(12.))
+                                            .rounded_full()
+                                            .overflow_hidden()
+                                            .child(avatar(creator_avatar.as_deref(), px(12.), &creator_name, cx)),
+                                    ),
+                            )),
                     )
                     .children(self.comment_editor(Some(&c.id), cx))
                     .when_some(token.filter(|_| !is_reply), |d, tok| {
@@ -2091,7 +2141,7 @@ impl WatchPage {
                 .justify_between()
                 .pb_1()
                 .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate("Up next")))
-                .child(
+                .when(s.show_feed_autoplay_button, |d| d.child(
                     div()
                         .id("autoplay")
                         .flex()
@@ -2114,7 +2164,7 @@ impl WatchPage {
                             store::update_settings(|s| s.autoplay_next ^= true);
                             cx.refresh_windows();
                         }),
-                ),
+                )),
         );
         let mut shorts = Vec::new();
         for it in &w.related {
@@ -2188,7 +2238,7 @@ impl Render for WatchPage {
             }
         }
         if ui.fullscreen {
-            let has_chat = self.chat.is_some() && self.info.ready().is_some_and(|w| w.live_chat.is_some());
+            let has_chat = self.chat.is_some() && self.info.ready().is_some_and(|w| w.live_chat.is_some() || w.live_chat_replay.is_some());
             if !has_chat {
                 return div().size_full().bg(black()).child(crate::ui::slot::player_slot(cx)).into_any_element();
             }
@@ -2426,9 +2476,26 @@ fn vote_count(n: u64) -> String {
 /// The arrow beside "Like + comment": one row per comment group, with a round switch
 /// (an animated green tick when the group is active, an empty circle when it is off)
 /// and a "Send" button that likes the video and comments from that very group.
+#[derive(Default)]
+struct QuickMenuOpen(Option<String>);
+impl Global for QuickMenuOpen {}
+
+/// Called whenever another menu replaces this one or the menu is dismissed.
+pub(crate) fn clear_quick_menu(cx: &mut App) {
+    cx.set_global(QuickMenuOpen(None));
+}
+
 fn open_quick_menu(pos: Point<Pixels>, watch: WeakEntity<WatchPage>, video: String, window: &mut Window, cx: &mut App) {
     use crate::ui::app::{MenuContent, MenuWindow, OpenMenu};
-    let menu = cx.new(|_| QuickMenu { watch, video });
+    // The arrow is a true toggle: a second click on the same video's open menu closes it.
+    if cx.try_global::<QuickMenuOpen>().is_some_and(|state| state.0.as_deref() == Some(video.as_str())) {
+        cx.set_global(OpenMenu(None));
+        clear_quick_menu(cx);
+        cx.refresh_windows();
+        return;
+    }
+    let menu = cx.new(|_| QuickMenu { watch, video: video.clone() });
+    cx.set_global(QuickMenuOpen(Some(video)));
     cx.set_global(MenuWindow(Some(window.window_handle())));
     cx.set_global(OpenMenu(Some((pos, MenuContent::View(menu.into())))));
     cx.refresh_windows();
@@ -2493,6 +2560,7 @@ impl Render for QuickMenu {
                 .child(icon("send").size_4().text_color(p.text))
                 .child(translate("Send").to_string())
                 .on_click(cx.listener(move |this, _, window, cx| {
+                    clear_quick_menu(cx);
                     cx.set_global(OpenMenu(None));
                     cx.refresh_windows();
                     let (video, group) = (this.video.clone(), send_id.clone());
@@ -2526,6 +2594,7 @@ impl Render for QuickMenu {
                 .child(icon("settings").size_5().text_color(p.text))
                 .child(translate("Comment settings…").to_string())
                 .on_click(cx.listener(|_, _, window, cx| {
+                    clear_quick_menu(cx);
                     cx.set_global(OpenMenu(None));
                     qc::request_settings();
                     navigate(Route::Settings, window, cx);

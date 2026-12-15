@@ -200,6 +200,70 @@ enum CapField {
     Edge,
 }
 
+thread_local! {
+    static SPEED_WHEEL_ACC: Cell<f32> = const { Cell::new(0.0) };
+}
+
+fn speed_wheel_step(delta: ScrollDelta, acc: &mut f32) -> Option<f64> {
+    const STEP: f64 = 0.05;
+    const PIXEL_THRESHOLD: f32 = 12.0;
+    match delta {
+        ScrollDelta::Lines(point) => {
+            *acc = 0.0;
+            if point.y > 0.0 { Some(STEP) } else if point.y < 0.0 { Some(-STEP) } else { None }
+        }
+        ScrollDelta::Pixels(point) => {
+            let y: f32 = point.y.into();
+            if y == 0.0 { return None; }
+            if (*acc > 0.0 && y < 0.0) || (*acc < 0.0 && y > 0.0) { *acc = 0.0; }
+            *acc += y;
+            if acc.abs() >= PIXEL_THRESHOLD {
+                let step = if *acc > 0.0 { STEP } else { -STEP };
+                *acc = 0.0;
+                Some(step)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Apply a quick caption look. The individual controls remain available afterwards,
+/// so a preset is only a starting point and never locks out custom styling.
+fn apply_caption_preset(s: &mut store::Settings, preset: u8) {
+    s.caption_font = "sans".into();
+    s.caption_size = 40;
+    s.caption_opacity = 100;
+    s.caption_bg_color = 0x000000;
+    s.caption_bg_opacity = 75;
+    s.caption_edge = "outline-shadow".into();
+    match preset {
+        // YouTube-inspired: white text on a translucent black box.
+        0 => {
+            s.caption_color = 0xFFFFFF;
+            s.caption_background = true;
+        }
+        // Strong contrast for busy or bright footage.
+        1 => {
+            s.caption_size = 52;
+            s.caption_color = 0xFFFFFF;
+            s.caption_background = true;
+            s.caption_bg_opacity = 100;
+        }
+        // Classic yellow subtitle styling.
+        2 => {
+            s.caption_color = 0xFFFF00;
+            s.caption_background = true;
+            s.caption_bg_opacity = 75;
+        }
+        // No box; rely on the text outline and shadow.
+        _ => {
+            s.caption_color = 0xFFFFFF;
+            s.caption_background = false;
+        }
+    }
+}
+
 pub struct PlayerView {
     player: Entity<Player>,
     /// Repaints "Stats for nerds" every second while it's open (one task, not one per frame)
@@ -240,6 +304,8 @@ pub struct PlayerView {
     hover_annotation: Option<String>,
     /// whether the controls were showing at the last render (see `render`)
     controls_shown: bool,
+    /// Whether the time readout shows remaining time instead of elapsed time.
+    show_remaining_time: bool,
     _sub: Subscription,
 }
 
@@ -272,6 +338,7 @@ impl PlayerView {
             area: Rc::new(Cell::new(Bounds::default())),
             hover_annotation: None,
             controls_shown: true,
+            show_remaining_time: false,
             _sub: sub,
         }
     }
@@ -1635,7 +1702,7 @@ impl PlayerView {
         let vol_open = !narrow || self.vol_hover || self.drag_vol;
         let hide_time = narrow && vol_open && bar_w < 400.0;
         let compact = bar_w > 0.0 && bar_w < 760.0;
-        let label_jump = bar_w >= 900.0;
+        let label_jump = bar_w >= 900.0 && !st.jump_ahead_compact;
 
         // seek bar: one segment per chapter (2px gaps), hovered chapter grows
         let active = hover.is_some() || self.drag_seek.is_some();
@@ -1847,7 +1914,24 @@ impl PlayerView {
                 }))
                 .into_any_element()
         } else {
-            format!("{} / {}", format_duration(time as u64), format_duration(duration as u64)).into_any_element()
+            let current = if self.show_remaining_time {
+                format!("-{}", format_duration((duration - time).max(0.0) as u64))
+            } else {
+                format_duration(time.max(0.0) as u64)
+            };
+            div()
+                .id("c-time")
+                .cursor_pointer()
+                .hover(|s| s.bg(hsla(0., 0., 1., 0.12)))
+                .rounded_md()
+                .px_1()
+                .child(format!("{} / {}", current, format_duration(duration.max(0.0) as u64)))
+                .tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Click to switch elapsed / remaining time")).build(window, cx))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.show_remaining_time = !this.show_remaining_time;
+                    cx.notify();
+                }))
+                .into_any_element()
         };
 
         let left = div()
@@ -1924,6 +2008,51 @@ impl PlayerView {
                             ),
                     )),
             )
+            .when(st.show_speed_button && !narrow && !self.pip, |d| {
+                let speed = pl.speed;
+                d.child(
+                    div()
+                        .id("c-speed")
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .min_w(px(42.))
+                        .h(px(32.))
+                        .px_2()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(hsla(0., 0., 1., 0.15)))
+                        .text_sm()
+                        .text_color(white())
+                        .child(speed_label(speed))
+                        .tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Click to choose speed; use the wheel to change it")).build(window, cx))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.menu = Some(Menu::Speed);
+                            cx.notify();
+                        }))
+                        .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                            let step = SPEED_WHEEL_ACC.with(|cell| {
+                                let mut acc = cell.get();
+                                let step = speed_wheel_step(ev.delta, &mut acc);
+                                cell.set(acc);
+                                step
+                            });
+                            let vertical = match ev.delta {
+                                ScrollDelta::Lines(point) => point.y != 0.0,
+                                ScrollDelta::Pixels(point) => f32::from(point.y) != 0.0,
+                            };
+                            if vertical { cx.stop_propagation(); }
+                            if let Some(step) = step {
+                                this.player.update(cx, |p, cx| {
+                                    p.set_speed(p.speed + step);
+                                    p.show_keyboard_feedback(KeyboardFeedback::Speed(p.speed), cx);
+                                    cx.notify();
+                                });
+                            }
+                        })),
+                )
+            })
             .when(!hide_time, |d| {
                 d.child(
                     div()
@@ -1976,8 +2105,8 @@ impl PlayerView {
                         .items_center()
                         .justify_center()
                         .gap_1()
-                        .h_8()
-                        .px_2()
+                        .h(if st.jump_ahead_compact { px(28.) } else { px(32.) })
+                        .px(if st.jump_ahead_compact { px(1.) } else { px(2.) })
                         .when(label_jump, |button| button.px_3())
                         .rounded_full()
                         .bg(hsla(0., 0., 1., 0.14))
@@ -1996,8 +2125,8 @@ impl PlayerView {
             })
             // youtube.com's bar, right side: Autoplay, Subtitles/CC, Settings, Miniplayer,
             // Theater, Fullscreen
-            .when(!self.pip && !narrow && !ui.shorts, |d| {
-                let on = store::settings_snapshot().autoplay_next;
+            .when(!self.pip && !narrow && !ui.shorts && st.show_player_autoplay_button, |d| {
+                let on = st.autoplay_next;
                 d.child(
                     div()
                         .id("c-autoplay")
@@ -2518,6 +2647,25 @@ impl PlayerView {
                     rows.push((CapField::Edge, "Character edge style", translate(edge).to_string()));
                 }
                 panel = panel.child(header("Options", Menu::Captions, cx));
+                for (preset, label) in [
+                    (0u8, "YouTube-like"),
+                    (1u8, "High contrast"),
+                    (2u8, "Classic yellow"),
+                    (3u8, "Minimal (no background)"),
+                ] {
+                    panel = panel.child(row(
+                        SharedString::from(format!("caption-preset-{preset}")),
+                        Some("captions"),
+                        translate(label).into(),
+                        None,
+                        false,
+                    ).on_click(cx.listener(move |t, _, _, cx| {
+                        store::update_settings(|s| apply_caption_preset(s, preset));
+                        t.player.read(cx).restyle_captions();
+                        t.menu = Some(Menu::CaptionOptions);
+                        cx.notify();
+                    })));
+                }
                 for (i, (field, label, value)) in rows.into_iter().enumerate() {
                     panel = panel.child(row(SharedString::from(format!("co-{i}")), None, translate(label).into(), Some(value), false).on_click(cx.listener(move |t, _, _, cx| {
                         t.menu = Some(Menu::CaptionPick(field));

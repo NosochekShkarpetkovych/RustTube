@@ -1245,6 +1245,43 @@ pub fn watch_page(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
     Ok(w)
 }
 
+fn live_chat_replay_token(renderer: &Value, is_live: bool) -> Option<String> {
+    let is_replay = renderer.get("isReplay").and_then(Value::as_bool).unwrap_or(!is_live);
+    if !is_replay {
+        return None;
+    }
+    renderer
+        .pointer("/continuations/0/reloadContinuationData/continuation")
+        .or_else(|| renderer.pointer("/continuations/0/liveChatReplayContinuationData/continuation"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn live_chat_tokens(renderer: &Value, is_live: bool) -> Option<(String, String)> {
+    let is_replay = renderer.get("isReplay").and_then(Value::as_bool).unwrap_or(!is_live);
+    if is_replay {
+        return None;
+    }
+    // Only the main token works on its own; the two views differ by one flag.
+    let first = renderer.pointer("/continuations/0/reloadContinuationData/continuation")
+        .and_then(Value::as_str)
+        .map(str::to_string)?;
+    let menu: Vec<String> = renderer
+        .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter()
+                .filter_map(|item| item.pointer("/continuation/reloadContinuationData/continuation").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    match (menu.first(), menu.get(1)) {
+        (Some(top), Some(all)) => Some((top.clone(), all.clone())),
+        _ => Some((first.clone(), first.replacen("ggEMCAQY", "ggEMCAEY", 1))),
+    }
+}
+
 pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
     let mut body = json!({ "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true });
     if let Some(p) = playlist_id {
@@ -1349,30 +1386,9 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
             w.comments_sort = (tok(0), tok(1));
         }
     }
-    if let Some(lc) = find(&r, "liveChatRenderer").filter(|lc| !lc.get("isReplay").and_then(Value::as_bool).unwrap_or(false)) {
-        // Only the main token works on its own; "Top chat" and "Live chat" differ
-        // by one flag inside it (field 1 = 4 for top, 1 for everything).
-        let first = lc.pointer("/continuations/0/reloadContinuationData/continuation").and_then(Value::as_str).map(str::to_string);
-        // The header's view selector carries a ready token for each view ("Top chat",
-        // then "Live chat"); the flag edit below is only for when it is missing.
-        let menu: Vec<String> = lc
-            .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|i| i.pointer("/continuation/reloadContinuationData/continuation").and_then(Value::as_str))
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let (top, all) = match (menu.first(), menu.get(1)) {
-            (Some(t), Some(a)) => (Some(t.clone()), Some(a.clone())),
-            _ => (first.clone(), first.map(|t| t.replacen("ggEMCAQY", "ggEMCAEY", 1))),
-        };
-        if let (Some(t), Some(a)) = (top, all) {
-            w.live_chat = Some((t, a));
-        }
+    if let Some(live_chat) = find(&r, "liveChatRenderer") {
+        w.live_chat_replay = live_chat_replay_token(live_chat, w.is_live);
+        w.live_chat = live_chat_tokens(live_chat, w.is_live);
     }
     if let Some(cnt) = find(&results, "commentsEntryPointHeaderRenderer") {
         w.comment_count_text = opt_text(cnt.get("commentCount"));
@@ -2122,32 +2138,163 @@ fn chat_message(item: &Value) -> Option<ChatMessage> {
     })
 }
 
-/// One poll of a live chat. Reading needs no account.
-pub fn live_chat(token: &str) -> Result<ChatBatch> {
-    let r = call("live_chat/get_live_chat", json!({ "continuation": token }))?;
+fn parse_live_chat_replay_response(r: &Value) -> Result<ChatBatch> {
+    let c = r.pointer("/continuationContents/liveChatContinuation").ok_or_else(|| anyhow!("chat replay is unavailable"))?;
+    let mut batch = ChatBatch { timeout_ms: 1000, ..Default::default() };
+    for action in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
+        let mut nested = Vec::new();
+        find_all(action, "replayChatItemAction", &mut nested);
+        for replay_action in nested {
+            let mut items = Vec::new();
+            find_all(replay_action, "addChatItemAction", &mut items);
+            for item in items {
+                if let Some(message) = item.pointer("/item").and_then(chat_message) {
+                    batch.messages.push(message);
+                }
+            }
+        }
+    }
+    if let Some(next) = c.pointer("/continuations/0/liveChatReplayContinuationData") {
+        batch.next = next.get("continuation").and_then(Value::as_str).map(str::to_string);
+        batch.timeout_ms = next.get("timeoutMs").and_then(Value::as_u64).unwrap_or(1000);
+    }
+    Ok(batch)
+}
+
+/// One poll of a recorded stream's live-chat replay. player_offset_ms is the current playback position.
+pub fn live_chat_replay(token: &str, player_offset_ms: u64) -> Result<ChatBatch> {
+    let r = call(
+        "live_chat/get_live_chat_replay",
+        json!({
+            "continuation": token,
+            "currentPlayerState": { "playerOffsetMs": player_offset_ms.to_string() },
+        }),
+    )?;
+    parse_live_chat_replay_response(&r)
+}
+
+fn parse_live_chat_response(r: &Value) -> Result<ChatBatch> {
     let c = r.pointer("/continuationContents/liveChatContinuation").ok_or_else(|| anyhow!("chat has ended"))?;
     let mut batch = ChatBatch { timeout_ms: 5000, ..Default::default() };
-    for a in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
-        if let Some(m) = a.pointer("/addChatItemAction/item").and_then(chat_message) {
-            batch.messages.push(m);
+    for action in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(message) = action.pointer("/addChatItemAction/item").and_then(chat_message) {
+            batch.messages.push(message);
         }
-        // a moderator removed a message, or everything by one author
+        // A moderator removed a message, or everything by one author.
         for path in ["/removeChatItemAction/targetItemId", "/markChatItemAsDeletedAction/targetItemId"] {
-            if let Some(id) = a.pointer(path).and_then(Value::as_str) {
+            if let Some(id) = action.pointer(path).and_then(Value::as_str) {
                 batch.removed.push(id.to_string());
             }
         }
         for path in ["/removeChatItemByAuthorAction/externalChannelId", "/markChatItemsByAuthorAsDeletedAction/externalChannelId"] {
-            if let Some(id) = a.pointer(path).and_then(Value::as_str) {
+            if let Some(id) = action.pointer(path).and_then(Value::as_str) {
                 batch.removed_authors.push(id.to_string());
             }
         }
     }
-    if let Some(next) = c.pointer("/continuations/0").and_then(Value::as_object).and_then(|o| o.values().next()) {
+    let continuation = c.pointer("/continuations/0");
+    let next = continuation.and_then(|entry| {
+        ["timedContinuationData", "invalidationContinuationData", "reloadContinuationData"]
+            .iter()
+            .find_map(|key| entry.get(*key))
+            .or_else(|| entry.as_object().and_then(|object| object.values().next()))
+    });
+    if let Some(next) = next {
         batch.next = next.get("continuation").and_then(Value::as_str).map(str::to_string);
         batch.timeout_ms = next.get("timeoutMs").and_then(Value::as_u64).unwrap_or(5000);
     }
     Ok(batch)
+}
+
+/// One poll of a live chat. Reading needs no account.
+pub fn live_chat(token: &str) -> Result<ChatBatch> {
+    let r = call("live_chat/get_live_chat", json!({ "continuation": token }))?;
+    parse_live_chat_response(&r)
+}
+
+#[cfg(test)]
+mod live_chat_parse_tests {
+    use super::*;
+
+    #[test]
+    fn live_stream_tokens_split_top_chat_and_all_messages() {
+        let renderer = json!({
+            "continuations": [{ "reloadContinuationData": { "continuation": "0ofMyAN0ggEMCAQYAA" } }]
+        });
+        let tokens = live_chat_tokens(&renderer, true).unwrap();
+        assert_eq!(tokens.0, "0ofMyAN0ggEMCAQYAA");
+        assert_eq!(tokens.1, "0ofMyAN0ggEMCAEYAA");
+        assert!(live_chat_replay_token(&renderer, true).is_none());
+    }
+
+    #[test]
+    fn replay_token_is_only_exposed_for_replay_renderers() {
+        let renderer = json!({
+            "isReplay": true,
+            "continuations": [{ "liveChatReplayContinuationData": { "continuation": "replay-token" } }]
+        });
+        assert!(live_chat_tokens(&renderer, false).is_none());
+        assert_eq!(live_chat_replay_token(&renderer, false).as_deref(), Some("replay-token"));
+    }
+
+    #[test]
+    fn live_chat_parses_text_paid_messages_roles_and_continuation() {
+        let response = json!({
+            "continuationContents": { "liveChatContinuation": {
+                "continuations": [{ "timedContinuationData": { "continuation": "next1", "timeoutMs": 3000 } }],
+                "actions": [
+                    { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+                        "id": "a",
+                        "authorName": { "simpleText": "Mod" },
+                        "message": { "runs": [
+                            { "text": "hi " },
+                            { "emoji": { "emojiId": "😀" } },
+                            { "emoji": { "isCustomEmoji": true, "shortcuts": [":yt:"] } }
+                        ] },
+                        "authorBadges": [{ "liveChatAuthorBadgeRenderer": { "icon": { "iconType": "MODERATOR" } } }]
+                    } } } },
+                    { "addChatItemAction": { "item": { "liveChatPaidMessageRenderer": {
+                        "id": "b",
+                        "authorName": { "simpleText": "Fan" },
+                        "purchaseAmountText": { "simpleText": "$5.00" },
+                        "message": { "runs": [{ "text": "great stream" }] }
+                    } } } },
+                    { "addChatItemAction": { "item": { "liveChatViewerEngagementMessageRenderer": { "id": "c" } } } }
+                ]
+            } }
+        });
+        let batch = parse_live_chat_response(&response).unwrap();
+        assert_eq!(batch.messages.len(), 2);
+        assert_eq!(batch.messages[0].text, "hi 😀:yt:");
+        assert_eq!(batch.messages[0].role, ChatRole::Moderator);
+        assert_eq!(batch.messages[1].paid.as_deref(), Some("$5.00"));
+        assert_eq!(batch.next.as_deref(), Some("next1"));
+        assert_eq!(batch.timeout_ms, 3000);
+    }
+
+    #[test]
+    fn replay_chat_parses_nested_actions_and_replay_continuation() {
+        let response = json!({
+            "continuationContents": { "liveChatContinuation": {
+                "actions": [{ "replayChatItemAction": { "actions": [
+                    { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
+                        "id": "r1",
+                        "authorName": { "simpleText": "Viewer" },
+                        "message": { "runs": [{ "text": "hello from the replay" }] }
+                    } } } }
+                ] } }],
+                "continuations": [{ "liveChatReplayContinuationData": {
+                    "continuation": "replay-next",
+                    "timeoutMs": 1200
+                } }]
+            } }
+        });
+        let batch = parse_live_chat_replay_response(&response).unwrap();
+        assert_eq!(batch.messages.len(), 1);
+        assert_eq!(batch.messages[0].text, "hello from the replay");
+        assert_eq!(batch.next.as_deref(), Some("replay-next"));
+        assert_eq!(batch.timeout_ms, 1200);
+    }
 }
 
 #[cfg(test)]

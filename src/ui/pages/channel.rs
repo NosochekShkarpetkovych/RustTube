@@ -74,6 +74,7 @@ impl ChannelPage {
             let _ = this.update(cx, |this, cx| {
                 match res {
                     Ok(cp) => {
+                        store::remember_channel_avatar(&cp.info.id, cp.info.avatar.as_deref());
                         let tabs: Vec<ChannelTab> = cp
                             .tabs
                             .into_iter()
