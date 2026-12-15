@@ -50,6 +50,8 @@ pub struct Settings {
     pub show_player_autoplay_button: bool,
     /// Show a copy of the gear-menu playback speed command in the player bar.
     pub show_speed_button: bool,
+    /// Maximum width of the top-bar search field, in logical pixels.
+    pub search_max_width: u32,
     /// Hide the autoplay control above the related-video list.
     pub show_feed_autoplay_button: bool,
     pub resume_playback: bool,
