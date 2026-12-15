@@ -595,6 +595,13 @@ impl WatchPage {
                         });
                         let comments_token = w.comments_token.clone();
                         let has_chat = w.live_chat.is_some() || w.live_chat_replay.is_some();
+                        // Recorded videos often expose only the replay token. Start that mode
+                        // immediately instead of trying the live-chat endpoint with no token.
+                        if w.live_chat.is_none() && w.live_chat_replay.is_some() {
+                            if let Some(chat) = &mut this.chat {
+                                chat.replay = true;
+                            }
+                        }
                         if let (Some(pid), Some(list)) = (this.playlist_id.clone(), w.playlist.as_ref()) {
                             crate::ui::music::note_playlist_title(&pid, &list.title, cx);
                         }
