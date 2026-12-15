@@ -5,12 +5,12 @@
 <h1 align="center">ShkarpetTube</h1>
 
 <p align="center">
-  A native YouTube client for macOS, Windows and Linux, written in Rust.<br>
+  A native YouTube client for Windows, written in Rust.<br>
   No browser, no ads, no tracking. SponsorBlock, DeArrow and Return YouTube Dislike built in.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-0078D6" alt="macOS, Windows and Linux">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/github/v/release/NosochekShkarpetkovych/RustTube?include_prereleases&sort=semver&label=release" alt="Latest release">
   <a href="https://github.com/NosochekShkarpetkovych/RustTube/releases"><img src="https://img.shields.io/github/downloads/NosochekShkarpetkovych/RustTube/total?label=downloads&color=FF0033&cacheSeconds=3600" alt="Total downloads"></a>
   <img src="https://img.shields.io/badge/built%20with-Rust-B7410E" alt="Rust">
@@ -42,7 +42,10 @@ I wanted a few extra things for myself.
 - **Its own name and look**: ShkarpetTube, with its own logo, wordmark and app icon, and a choice of logo style in the settings (the new one, the old one, the Rust one, or none).
 - **StopRU**: hides Russian-language videos, recognised by the letters ы, ъ, э and ё in the title or channel name (Bulgarian and Belarusian use some of them too, so those can be caught by mistake). It can also send YouTube "Not interested" or "Don't recommend channel" for them, a few seconds apart.
 - **Incognito mode**: masks the signed-in YouTube account and the connected browser session, and pauses writing history and searches. It is always off again after a restart.
-- **Like + comment button** under videos: likes the video and posts a comment picked from comment groups you write yourself (*Settings → Comments*). To keep it from becoming a spam tool, a video gets at most one comment from the app, the comment goes out a few seconds after the click, and there is no batch mode.
+- **Like + comment button** under videos: likes the video and posts a comment picked from your own comment groups (*Settings → Comments*). Groups can be enabled or disabled, folded in settings, and used directly from the button's menu. A video gets at most one comment from the app; comments are sent immediately when allowed, with a 20-second minimum gap between sends. There is no batch mode.
+- **Home feed cache**: the last Home recommendations are reused on startup when they are less than 45 minutes old. F5 and the refresh button still request a fresh feed.
+- **Large playlist memory use**: playlist rows are virtualized, starting with 30 rows and expanding as you scroll, up to 100 rendered rows at a time. Rows outside that window are released as you move through the playlist.
+- **Volume control**: the mouse wheel adjusts the volume when the pointer is over the music-player volume slider.
 - **Updates only from this repository's releases**: the in-app updater ignores release files from any other repository, including the originals.
 
 Everything else below comes from the originals.
@@ -194,85 +197,34 @@ the GPU like the browser does. Results depend on the video, resolution and hardw
 
 ## Install
 
-Get the latest build from the [Releases page](https://github.com/NosochekShkarpetkovych/RustTube/releases).
-If something doesn't work, please [open an issue](https://github.com/NosochekShkarpetkovych/RustTube/issues).
+ShkarpetTube publishes **Windows 10/11 (64-bit) builds only**. Download the installer or
+portable ZIP from the [Releases page](https://github.com/NosochekShkarpetkovych/RustTube/releases).
+This is a final personal build, so there may be no future updates.
 
-**macOS (Apple Silicon & Intel)**:
-1. Download `RustTube-<version>-macos.dmg`.
-2. Open the DMG and drag `RustTube.app` to your Applications folder.
-   *(Alternatively, download and unpack `RustTube-<version>-macos.tar.gz`).*
-3. Install `libmpv` (required for video decoding and audio playback) via [Homebrew](https://brew.sh):
-   ```sh
-   brew install mpv
-   ```
-4. *(Optional, for high-res downloads)*:
-   ```sh
-   brew install yt-dlp ffmpeg
-   ```
+**Windows installer**: run `RustTube-<version>-setup.exe`. It installs for your user only
+and creates the usual Start menu shortcut. The application name shown in Windows is
+ShkarpetTube.
 
-**Windows 10/11 (64-bit)**: run `RustTube-<version>-setup.exe`. It installs for
-your user only, so no administrator prompt, and the app updates itself when a new
-release comes out (*Settings → About*).
-To run it without installing, choose *Extract All* on
-`RustTube-<version>-windows-x64.zip`, then open `rusttube.exe` in the extracted
-folder with `libmpv-2.dll` beside it. It doesn't need the Visual C++ runtime.
-After you extract a build with portable update support, use *Settings → About*
-for future updates. ShkarpetTube replaces the app files in that folder and
-restarts with the same settings and history.
-To keep settings, history and subscriptions in that folder too (for a USB drive,
-or moving between computers), put an empty `portable.txt` next to `streamtube.exe`:
-everything is then stored in a `Data` folder beside it instead of `%APPDATA%`.
-Older PCs whose graphics driver has no Vulkan support (for example Intel HD 4000)
-work too: the app carries its own Vulkan loader for libmpv and uses it only when
-Windows doesn't have one.
+**Windows portable**: extract `RustTube-<version>-windows-x64.zip` and run `rusttube.exe`
+from the extracted folder. Keep `libmpv-2.dll` beside the executable and leave the bundled
+`vulkan` folder in place. The portable package includes the files needed to run without
+installing the application. The package's `streamtube.portable` marker lets the in-app
+updater recognize the portable installation. By default, user data remains in
+`%APPDATA%\RustTube`; to store it beside the executable instead, create an empty
+`portable.txt` next to `rusttube.exe`. The app will then use a `Data` folder there.
 
-**Debian, Ubuntu, Mint**: install the `.deb`. This also installs libmpv:
-
-```sh
-sudo apt install ./rusttube_1.3.0_amd64.deb
-```
-
-**Fedora, openSUSE**: install the `.rpm`:
-
-```sh
-sudo dnf install ./rusttube-1.3.0.x86_64.rpm
-```
-
-**Any Linux (x86_64), nothing to install**: download the AppImage, make it executable
-and run it. libmpv is inside, so video plays without installing anything else:
-
-```sh
-chmod +x RustTube-1.3.0-x86_64.AppImage
-./RustTube-1.3.0-x86_64.AppImage
-```
-
-**Other Linux (x86_64), installed for your user**: unpack `RustTube-<version>-linux-x86_64.tar.gz` and run
-`./install.sh`. It puts the app in `~/.local/bin` and adds a menu entry.
-Video plays through libmpv, so install it if you don't have it:
-
-```sh
-sudo apt install libmpv2      # Debian 12+, Ubuntu 24.04+ (Ubuntu 22.04: libmpv1)
-sudo dnf install mpv-libs     # Fedora
-sudo pacman -S mpv            # Arch
-```
-
-Downloads above 360p need yt-dlp and FFmpeg. The app offers to fetch both the first
-time you need them, on Windows, macOS and Linux, or get them any time from *Settings → Downloads*.
-You can also install them with your package manager instead.
+The macOS and Linux build workflows are not run by this personal fork. Users of those
+platforms should visit the upstream projects for their current builds and support:
+[amitskr/RustTube](https://github.com/amitskr/RustTube) and
+[Stream-Tube-Desktop](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop).
+This fork's Windows changes have not been tested on macOS or Linux.
 
 ### Verifying a download
 
-Every file on a release is built by the public [Release workflow](.github/workflows/release.yml)
-on GitHub's runners. Each release lists the files' SHA-256 checksums in `SHA256SUMS.txt`,
-and each file has a signed build provenance attestation that ties it to the workflow
-run that built it. With the [GitHub CLI](https://cli.github.com):
-
-```sh
-gh attestation verify RustTube-1.3.0-macos.dmg --repo NosochekShkarpetkovych/RustTube
-```
-
-Check a download against those before running it. The in-app updater also checks
-the installer's SHA-256 before running it.
+The Windows release is built by the public [Release workflow](.github/workflows/release.yml)
+on GitHub Actions. Each release includes `SHA256SUMS.txt` with checksums for the published
+files. The workflow also attempts to attach build provenance attestations. You can verify
+checksums with a SHA-256 utility before running a download.
 
 ## Stream Tube for Android
 
@@ -304,60 +256,33 @@ The `Android/StreamTube-Android/` directory contains the native Android app (ver
 
 ## Building
 
-You need:
-
-- **Rust 1.92 or newer** (some dependencies need it). Get it from [rustup.rs](https://rustup.rs).
-- **libmpv**:
-  - macOS: `brew install mpv`
-  - Windows: download a `mpv-dev-x86_64` archive from [shinchiro's mpv builds](https://github.com/shinchiro/mpv-winbuild-cmake/releases) and put `libmpv-2.dll` in `third_party/mpv/`.
-  - Linux: install `libmpv2` / `mpv-libs`.
-- **yt-dlp** (optional, recommended) — on your `PATH`, or point to it in
-  *Settings → Backend & network*. It's used for downloads and as a fallback when
-  the built-in extractor can't get a stream.
-
-Then:
-
-```sh
-# Clone your fork
-git clone https://github.com/NosochekShkarpetkovych/RustTube.git
-cd RustTube
-
-# Build the release binary
-cargo build --release
-```
-
-**macOS app bundle & DMG**:
-```sh
-# Bundle RustTube.app and build RustTube-<version>-macos.dmg:
-./packaging/macos/bundle.sh release
-```
-
-The executable ends up at `target/release/rusttube` (or `target\release\rusttube.exe` on Windows).
-
-To build the Windows installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
+This personal fork's release workflow builds Windows 10/11 (x64) only. The build requires
+[Rust](https://rustup.rs) and the Windows dependencies configured in
+[`.github/workflows/windows.yml`](.github/workflows/windows.yml). To build the application
+binary locally:
 
 ```powershell
-ISCC.exe /DAppVersion=1.3.0 installer\rusttube.iss
+cargo build --release --locked
 ```
 
-It lands in `dist\`. On Linux, install the packages listed in
-[`.github/workflows/linux.yml`](.github/workflows/linux.yml) and run `cargo build --release`.
+To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run
+the packaging workflow or use the same packaging steps from
+[`.github/workflows/windows.yml`](.github/workflows/windows.yml). The portable ZIP also
+needs the bundled libmpv and Vulkan loader files, so the GitHub Actions release workflow
+is the recommended way to produce complete downloads.
 
 ## Where things are stored
 
-Settings, history and subscriptions go in:
-- macOS: `~/Library/Application Support/RustTube/` (`rusttube.db` and `settings.json`)
-- Windows: `%APPDATA%\RustTube\` (`rusttube.db` and `settings.json`)
-- Linux: `~/.local/share/RustTube/` (`rusttube.db` and `settings.json`)
+On Windows, settings, history and subscriptions are stored in `%APPDATA%\RustTube\`
+(`rusttube.db` and `settings.json`). The quick-comment groups are stored in the `kv`
+settings table inside `rusttube.db` under the `quick_comments` key. They are local to the
+Windows user and are not included in the release download.
 
-Settings (content filters, SponsorBlock choices and everything else) are kept in `settings.json` in the
-same folder, so they survive updates and signing out. If the database is ever
-damaged, it is rebuilt from what can still be read at the next start, and the
-damaged file is kept beside it. Set `RUSTTUBE_DATA_DIR` (or `STREAMTUBE_DATA_DIR`) to keep everything
-somewhere else. On Windows, a `portable.txt` next to `rusttube.exe` keeps it all
-in a `Data` folder beside the app instead (`RUSTTUBE_DATA_DIR` / `STREAMTUBE_DATA_DIR` wins if both are set).
-If you used the app previously as StreamTube or Ferrotube, your data is migrated
-over automatically on first launch.
+To keep data beside the portable executable, create an empty `portable.txt` next to
+`rusttube.exe`; the app will then use a `Data` folder beside it. The release ZIP also
+contains `streamtube.portable`, which is used by the updater to recognize the portable
+installation. `RUSTTUBE_DATA_DIR` (or the legacy `STREAMTUBE_DATA_DIR`) overrides the
+default location. Existing StreamTube or Ferrotube data is migrated on first launch when found.
 
 ## Project layout
 
@@ -376,7 +301,7 @@ src/
 
 - YouTube sometimes answers with "Sign in to confirm you're not a bot". Signing in
   inside the app avoids it; otherwise updating yt-dlp usually fixes it.
-- Windows is the platform this fork is used and built on. The macOS and Linux packaging comes from the upstream projects and hasn't been tested for ShkarpetTube.
+- Windows 10/11 x64 is the only platform built for this final personal fork. macOS and Linux packages are not published or tested here; use the upstream projects linked under Credits instead.
 
 ## Contributing
 
