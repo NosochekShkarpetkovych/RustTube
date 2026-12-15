@@ -6,7 +6,8 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
 const BASE: &str = "https://www.youtube.com/youtubei/v1";
-pub const WEB_VERSION: &str = "2.20251120.01.00";
+pub const WEB_VERSION: &str = "2.20261125.00.00";
+const WEB_API_KEY: &str = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 
 fn region() -> (String, String) {
     let s = crate::store::settings_snapshot();
@@ -25,7 +26,7 @@ pub fn call(endpoint: &str, body: Value) -> Result<Value> {
 fn call_with_context(endpoint: &str, mut body: Value, context: Value) -> Result<Value> {
     body["context"] = context;
     http::post_json(
-        &format!("{BASE}/{endpoint}?prettyPrint=false"),
+        &format!("{BASE}/{endpoint}?prettyPrint=false&key={WEB_API_KEY}"),
         &body,
         &[
             ("X-YouTube-Client-Name", "1"),
