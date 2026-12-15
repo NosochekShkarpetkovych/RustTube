@@ -1,12 +1,7 @@
 name: Release
 
-# Builds every download in public on GitHub's runners, then puts them on a draft
-# release together with SHA256SUMS.txt and a signed build provenance attestation
-# for each file. Publishing the draft is left to a maintainer; once published,
-# immutable releases keep the files from being changed.
-#
-# Start it by pushing a version tag (git tag v1.3.0 && git push origin v1.3.0)
-# or from the Actions tab, choosing the tag under "Use workflow from".
+# Final Windows-only release for ShkarpetTube.
+# Push a version tag matching Cargo.toml, e.g. v1.3.0.
 
 on:
   push:
@@ -46,28 +41,20 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  linux:
-    needs: check
-    uses: ./.github/workflows/linux.yml
-
   windows:
     needs: check
     uses: ./.github/workflows/windows.yml
     with:
       package: true
 
-  macos:
-    needs: check
-    uses: ./.github/workflows/macos.yml
-
   publish:
-    if: always() && needs.check.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success'
-    needs: [check, linux, windows, macos]
+    if: needs.check.result == 'success' && needs.windows.result == 'success'
+    needs: [check, windows]
     runs-on: ubuntu-latest
     permissions:
-      contents: write       # create the draft release and upload its files
-      id-token: write       # sign the attestations (Sigstore)
-      attestations: write   # store them on GitHub
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -100,13 +87,13 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --verify-tag "${pre[@]}" \
-              --title "RustTube $VERSION" --generate-notes
+              --title "ShkarpetTube $VERSION" --generate-notes
           fi
 
           {
-            echo "### Release $TAG is ready"
+            echo "### ShkarpetTube $TAG is ready"
             echo
-            echo "Artifacts uploaded to release $TAG:"
+            echo "Windows installer and portable ZIP uploaded with SHA256SUMS.txt."
             echo
             echo '```'
             cat dist/SHA256SUMS.txt
