@@ -1052,7 +1052,7 @@ impl SettingsPage {
             ))
             .child(row(
                 "Edit top bar layout",
-                "When enabled, drag top-bar controls onto one another to reorder them. Turn it off when finished.",
+                "When enabled, drag top-bar controls onto one another to reorder them. Short clicks still work; turn it off when finished.",
                 switch("toolbar-edit-mode", s.toolbar_edit_mode, |s, v| s.toolbar_edit_mode = v, cx),
                 cx,
             ))
