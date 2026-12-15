@@ -96,6 +96,10 @@ pub struct Settings {
     pub show_sidebar_settings_button: bool,
     /// Allow a click-and-drag gesture to move the app window from the sidebar.
     pub drag_from_sidebar: bool,
+    /// Enable drag-and-drop reordering of top-bar controls.
+    pub toolbar_edit_mode: bool,
+    pub toolbar_left_order: Vec<String>,
+    pub toolbar_right_order: Vec<String>,
     pub blocked_keywords: Vec<String>,
     /// (channel_id, name)
     pub blocked_channels: Vec<(String, String)>,
@@ -280,6 +284,9 @@ impl Default for Settings {
             settings_in_topbar: true,
             show_sidebar_settings_button: true,
             drag_from_sidebar: false,
+            toolbar_edit_mode: false,
+            toolbar_left_order: ["menu", "back", "forward", "refresh", "new-tab", "logo"].into_iter().map(str::to_string).collect(),
+            toolbar_right_order: ["download", "settings", "account"].into_iter().map(str::to_string).collect(),
             blocked_keywords: Vec::new(),
             blocked_channels: Vec::new(),
             hidden_videos: Vec::new(),
