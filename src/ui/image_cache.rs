@@ -183,6 +183,13 @@ fn animated(bytes: &[u8]) -> Option<smallvec::SmallVec<[image::Frame; 1]>> {
 /// Decoded images above this are freed, least recently shown first.
 const BUDGET_BYTES: usize = 48 * 1024 * 1024;
 
+/// While one page is being scrolled (a long playlist), images are freed once the cache
+/// is over this, even those of the page itself, if they were not drawn for a while.
+const SCROLL_BUDGET_BYTES: usize = 96 * 1024 * 1024;
+/// "A while": this many image loads (every drawn image loads once per frame, so what is
+/// on screen is always far newer than this).
+const KEEP_TICKS: u64 = 3000;
+
 struct Entry {
     item: Slot,
     /// navigation generation in which it was last drawn
@@ -289,6 +296,48 @@ impl LruImageCache {
         }
         freed
     }
+}
+
+impl LruImageCache {
+    /// Frees the images that were not drawn for a while, the current page's too, when the
+    /// cache is over `SCROLL_BUDGET_BYTES`. Without this a long list keeps every thumbnail
+    /// it ever showed until the user leaves the page. Images drawn just now are never freed.
+    fn trim_scrolled(&mut self, cx: &mut App) -> bool {
+        let mut total = self.total();
+        if total <= SCROLL_BUDGET_BYTES {
+            return false;
+        }
+        let newest = self.tick;
+        let mut old: Vec<(u64, u64)> = self
+            .items
+            .iter()
+            .filter(|(_, e)| newest.saturating_sub(e.used_tick) > KEEP_TICKS)
+            .map(|(k, e)| (e.used_tick, *k))
+            .collect();
+        old.sort_unstable();
+        let mut freed = false;
+        for (_, k) in old {
+            if total <= SCROLL_BUDGET_BYTES * 3 / 4 {
+                break;
+            }
+            if let Some(e) = self.items.remove(&k) {
+                total = total.saturating_sub(e.bytes);
+                if let Some(Ok(img)) = e.item.get() {
+                    cx.drop_image(img, None);
+                }
+                freed = true;
+            }
+        }
+        freed
+    }
+}
+
+/// Called by a long list when the rows it draws change (see the playlist page).
+pub fn trim_while_scrolling(cx: &mut App) {
+    let Some(images) = cx.try_global::<Images>().map(|i| i.0.clone()) else { return };
+    images.update(cx, |c, cx| {
+        c.trim_scrolled(cx);
+    });
 }
 
 /// Called when the user navigates: images drawn from now on belong to the new page.

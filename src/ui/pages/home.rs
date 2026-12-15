@@ -51,24 +51,39 @@ fn feed_source() -> &'static str {
 /// tile), so a feed cached by an older version is not shown.
 const CACHE_VERSION: i64 = 2;
 
+/// A feed saved less than this long ago is shown as it was when the app starts, and no
+/// new one is fetched (F5 and the refresh button always fetch). An older one is still
+/// shown at once, but the new feed loads behind it.
+const FRESH_SECS: i64 = 45 * 60;
+
+struct CachedHome {
+    items: Vec<Item>,
+    /// where the feed goes on when scrolled to the end
+    continuation: Option<String>,
+    /// seconds since it was saved
+    age: i64,
+}
+
 /// The home feed from the last session, shown at once when the app starts while
 /// the new one loads. Kept for three days.
-fn cached_home() -> Option<Vec<Item>> {
+fn cached_home() -> Option<CachedHome> {
     if crate::incognito::active() {
         return None;
     }
     let v: serde_json::Value = serde_json::from_str(&store::kv_get("home_cache")?).ok()?;
+    let age = crate::api::json::now() - v.get("at")?.as_i64()?;
     if v.get("version").and_then(serde_json::Value::as_i64) != Some(CACHE_VERSION)
         || v.get("source")?.as_str()? != feed_source()
-        || crate::api::json::now() - v.get("at")?.as_i64()? > 3 * 24 * 3600
+        || age > 3 * 24 * 3600
     {
         return None;
     }
     let items: Vec<Item> = serde_json::from_value(v.get("items")?.clone()).ok()?;
-    (!items.is_empty()).then_some(items)
+    let continuation = v.get("continuation").and_then(serde_json::Value::as_str).map(str::to_string);
+    (!items.is_empty()).then_some(CachedHome { items, continuation, age })
 }
 
-fn save_home(items: &[Item]) {
+fn save_home(items: &[Item], continuation: Option<&str>) {
     if crate::incognito::active() {
         return;
     }
@@ -76,6 +91,7 @@ fn save_home(items: &[Item]) {
         "version": CACHE_VERSION,
         "source": feed_source(),
         "at": crate::api::json::now(),
+        "continuation": continuation,
         "items": items.iter().take(60).collect::<Vec<_>>(),
     });
     store::kv_set("home_cache", &v.to_string());
@@ -273,9 +289,17 @@ impl HomePage {
         // at startup, show the last feed right away instead of a spinner
         let mut from_cache = false;
         if chip == 0 && !crate::incognito::active() && !STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            if let Some(items) = cached_home() {
-                self.items = Load::Ready(Arc::new(items));
+            if let Some(cache) = cached_home() {
+                let fresh = (0..FRESH_SECS).contains(&cache.age);
+                self.items = Load::Ready(Arc::new(cache.items));
                 from_cache = true;
+                if fresh {
+                    // seen a moment ago: show the same videos, so what was picked a
+                    // second ago doesn't move under the pointer
+                    self.continuation = cache.continuation;
+                    cx.notify();
+                    return;
+                }
             }
         }
         let shown_at = std::time::Instant::now();
@@ -395,7 +419,7 @@ impl HomePage {
                 match res {
                     Ok((items, cont)) => {
                         if chip == 0 && !items.is_empty() {
-                            save_home(&items);
+                            save_home(&items, cont.as_deref());
                         }
                         // the cached feed stays if the user is already scrolling through it,
                         // or has been looking at it for a while: a slow fetch must not swap the

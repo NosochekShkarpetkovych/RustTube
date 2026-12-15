@@ -4,7 +4,7 @@
 //! Rules (kept in code, not settings):
 //!  * a video gets at most ONE comment from this app (the video ids are remembered);
 //!  * the button only ever likes, it never removes a like;
-//!  * the comment goes out 1-5 seconds after the click, and never sooner than
+//!  * the comment goes out right after the click, but never sooner than
 //!    `MIN_GAP` after the previous one;
 //!  * there is no batch mode: one click, one video.
 //!
@@ -25,9 +25,6 @@ const LETTERS: &str = "АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩЮЯ";
 
 /// The pause between two comments sent with the button.
 pub const MIN_GAP: Duration = Duration::from_secs(20);
-/// The comment is sent this long after the click (milliseconds).
-pub const DELAY_MIN_MS: u64 = 1000;
-pub const DELAY_MAX_MS: u64 = 5000;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -199,6 +196,13 @@ impl Data {
         if pool.is_empty() { None } else { Some(pool[r % pool.len()].to_string()) }
     }
 
+    /// A comment from one particular group (active or not), for the "send from this
+    /// group" button. None when the group is missing or has no comments.
+    pub fn pick_from(&self, group: &str, r: usize) -> Option<String> {
+        let list: Vec<&str> = self.groups.iter().find(|g| g.id == group)?.comments.iter().map(|c| c.text.as_str()).filter(|t| !t.trim().is_empty()).collect();
+        if list.is_empty() { None } else { Some(list[r % list.len()].to_string()) }
+    }
+
     pub fn already_commented(&self, video: &str) -> bool {
         self.commented_videos.iter().any(|v| v == video)
     }
@@ -221,11 +225,6 @@ impl Data {
 
 fn clean(text: &str) -> String {
     text.trim().chars().take(MAX_TEXT).collect()
-}
-
-/// How long to wait before sending, from any random number.
-pub fn delay_for(r: u64) -> Duration {
-    Duration::from_millis(DELAY_MIN_MS + r % (DELAY_MAX_MS - DELAY_MIN_MS + 1))
 }
 
 // ───────────────────────── stored data ─────────────────────────
@@ -398,6 +397,21 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_can_be_taken_from_one_group_even_when_it_is_off() {
+        let mut d = data();
+        let a = d.groups[0].id.clone();
+        let b = d.add_group();
+        d.add_comment(&a, "from A");
+        d.add_comment(&b, "from B");
+        d.set_enabled(&b, false).unwrap();
+        assert_eq!(d.pick_from(&b, 3), Some("from B".to_string()));
+        assert_eq!(d.pick_from(&a, 0), Some("from A".to_string()));
+        assert_eq!(d.pick_from("nope", 0), None);
+        let c = d.add_group();
+        assert_eq!(d.pick_from(&c, 0), None);
+    }
+
+    #[test]
     fn one_comment_per_video() {
         let mut d = data();
         assert!(!d.already_commented("abc"));
@@ -439,14 +453,6 @@ mod tests {
         assert!(d.groups.is_empty() && !d.confirm_first);
         let d: Data = serde_json::from_str(r#"{"commented_videos":["a"],"unknown":1}"#).unwrap();
         assert_eq!(d.commented_videos, vec!["a".to_string()]);
-    }
-
-    #[test]
-    fn the_pause_is_between_one_and_five_seconds() {
-        for r in [0u64, 1, 999, 4000, 4001, 123_456_789, u64::MAX] {
-            let d = delay_for(r);
-            assert!(d >= Duration::from_secs(1) && d <= Duration::from_secs(5), "{d:?}");
-        }
     }
 
     #[test]

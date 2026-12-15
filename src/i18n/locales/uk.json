@@ -985,7 +985,7 @@
   "At least one group has to stay active": "Принаймні одна група має лишатися активною",
   "Comment settings…": "Налаштування коментарів…",
   "How the Like + comment button works": "Як працює кнопка «Лайк + коментар»",
-  "It adds a like (it never removes one) and leaves one comment per video. The comment goes out 1–5 seconds after the click and at least 20 seconds after the previous one. The text is picked at random from all active groups.": "Вона ставить лайк (знімати його не вміє) і лишає один коментар під відео. Коментар надсилається через 1–5 секунд після натискання і не раніше ніж через 20 секунд після попереднього. Текст вибирається навмання з усіх активних груп.",
+  "It adds a like (it never removes one) and leaves one comment per video, right after the click, and at least 20 seconds after the previous one. The text is picked at random from all active groups. The arrow beside the button lets you send from one particular group instead.": "Ставить лайк (знімати його не вміє) і лишає один коментар під відео, одразу після натискання і не раніше ніж через 20 секунд після попереднього. Текст вибирається навмання з усіх активних груп. Стрілочка біля кнопки дозволяє надіслати коментар саме з однієї групи.",
   "Show the comment before sending": "Показувати коментар перед надсиланням",
   "The button puts the text in the comment box, so you can change it and send it yourself. Off: it is sent by itself.": "Кнопка вставляє текст у поле коментаря, щоб ви могли його змінити й надіслати самі. Вимкнено: коментар надсилається автоматично.",
   "Active": "Активна",
@@ -997,5 +997,9 @@
   "Letter": "Літера",
   "Group name, e.g. funny comments": "Назва групи, напр. смішні коментарі",
   "Write a new comment and press Enter": "Напишіть новий коментар і натисніть Enter",
-  "Comment": "Коментар"
+  "Comment": "Коментар",
+  "This group has no comments yet": "У цій групі ще немає коментарів",
+  "Send": "Надіслати",
+  "Comments: {0}": "Коментарів: {0}",
+  "{0}+ videos": "Відео {0}+"
 }

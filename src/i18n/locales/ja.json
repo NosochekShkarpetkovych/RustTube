@@ -985,7 +985,7 @@
   "At least one group has to stay active": "At least one group has to stay active",
   "Comment settings…": "Comment settings…",
   "How the Like + comment button works": "How the Like + comment button works",
-  "It adds a like (it never removes one) and leaves one comment per video. The comment goes out 1–5 seconds after the click and at least 20 seconds after the previous one. The text is picked at random from all active groups.": "It adds a like (it never removes one) and leaves one comment per video. The comment goes out 1–5 seconds after the click and at least 20 seconds after the previous one. The text is picked at random from all active groups.",
+  "It adds a like (it never removes one) and leaves one comment per video, right after the click, and at least 20 seconds after the previous one. The text is picked at random from all active groups. The arrow beside the button lets you send from one particular group instead.": "It adds a like (it never removes one) and leaves one comment per video, right after the click, and at least 20 seconds after the previous one. The text is picked at random from all active groups. The arrow beside the button lets you send from one particular group instead.",
   "Show the comment before sending": "Show the comment before sending",
   "The button puts the text in the comment box, so you can change it and send it yourself. Off: it is sent by itself.": "The button puts the text in the comment box, so you can change it and send it yourself. Off: it is sent by itself.",
   "Active": "Active",
@@ -997,5 +997,9 @@
   "Letter": "Letter",
   "Group name, e.g. funny comments": "Group name, e.g. funny comments",
   "Write a new comment and press Enter": "Write a new comment and press Enter",
-  "Comment": "Comment"
+  "Comment": "Comment",
+  "This group has no comments yet": "This group has no comments yet",
+  "Send": "Send",
+  "Comments: {0}": "Comments: {0}",
+  "{0}+ videos": "{0}+ videos"
 }

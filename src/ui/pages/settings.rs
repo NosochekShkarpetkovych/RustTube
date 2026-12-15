@@ -59,6 +59,8 @@ pub struct SettingsPage {
     /// text fields of the Comments section: "gl:<group>" letter, "gt:<group>" name,
     /// "c:<group>:<comment>" a comment, "new:<group>" the box for a new comment
     cm_inputs: std::collections::HashMap<String, (Entity<InputState>, Subscription, &'static str)>,
+    /// comment groups that are unfolded (the others show only their header)
+    cm_open: std::collections::HashSet<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -138,6 +140,7 @@ impl SettingsPage {
             sb_stats: None,
             sb_serial: 0,
             cm_inputs: std::collections::HashMap::new(),
+            cm_open: std::collections::HashSet::new(),
             _subs: subs,
         };
         page.load_sb_stats(cx);
@@ -205,7 +208,7 @@ impl SettingsPage {
             card(cx)
                 .child(row(
                     "How the Like + comment button works",
-                    "It adds a like (it never removes one) and leaves one comment per video. The comment goes out 1–5 seconds after the click and at least 20 seconds after the previous one. The text is picked at random from all active groups.",
+                    "It adds a like (it never removes one) and leaves one comment per video, right after the click, and at least 20 seconds after the previous one. The text is picked at random from all active groups. The arrow beside the button lets you send from one particular group instead.",
                     div(),
                     cx,
                 ))
@@ -221,16 +224,36 @@ impl SettingsPage {
         );
         for g in data.groups.iter() {
             let gid = g.id.clone();
+            // a long list can be folded; a group with no comments is always open
+            let open = g.comments.is_empty() || self.cm_open.contains(&g.id);
+            let fold = {
+                let gid = gid.clone();
+                div()
+                    .id(SharedString::from(format!("gfold-{}", g.id)))
+                    .flex_none()
+                    .p_2()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(move |st| st.bg(p.hover))
+                    .child(icon(if open { "chevron-up" } else { "chevron-down" }).size_4().text_color(p.text2))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.cm_open.remove(&gid) {
+                            this.cm_open.insert(gid.clone());
+                        }
+                        cx.notify();
+                    }))
+            };
             let mut group = card(cx).child(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
                     .py_3()
-                    .border_b_1()
-                    .border_color(p.border)
+                    .when(open, |d| d.border_b_1().border_color(p.border))
+                    .when(!g.comments.is_empty(), |d| d.child(fold))
                     .child(self.cm_input(&format!("gl:{}", g.id), cx).w(px(64.)).flex_none())
                     .child(self.cm_input(&format!("gt:{}", g.id), cx).flex_1())
+                    .child(div().text_xs().text_color(p.text2).child(tf!("Comments: {0}", g.comments.len())))
                     .child(div().text_xs().text_color(p.text2).child(t(if g.enabled { "Active" } else { "Off" }).to_string()))
                     .child(comment_switch(SharedString::from(format!("gon-{}", g.id)), g.enabled, cx, {
                         let gid = gid.clone();
@@ -270,7 +293,7 @@ impl SettingsPage {
                         }),
                     ),
             );
-            for c in g.comments.iter() {
+            for c in g.comments.iter().filter(|_| open) {
                 let (gid2, cid) = (gid.clone(), c.id.clone());
                 group = group.child(
                     div()
@@ -296,24 +319,28 @@ impl SettingsPage {
                 );
             }
             let gid3 = gid.clone();
-            group = group.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_3()
-                    .child(self.cm_input(&format!("new:{}", g.id), cx).flex_1())
-                    .child(pill(SharedString::from(format!("cadd-{}", g.id)), Some("plus"), "Add", cx).on_click(cx.listener(move |this, _, window, cx| {
-                        let Some((st, _, _)) = this.cm_inputs.get(&format!("new:{gid3}")) else { return };
-                        let st = st.clone();
-                        let text = st.read(cx).value().to_string();
-                        if qc::update(|d| d.add_comment(&gid3, &text)) {
-                            st.update(cx, |i, cx| i.set_value("", window, cx));
-                            cx.notify();
-                        }
-                    }))),
-            );
-            if g.comments.is_empty() {
+            if open {
+                group = group.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .py_3()
+                        .child(self.cm_input(&format!("new:{}", g.id), cx).flex_1())
+                        .child(pill(SharedString::from(format!("cadd-{}", g.id)), Some("plus"), "Add", cx).on_click(cx.listener(move |this, _, window, cx| {
+                            let Some((st, _, _)) = this.cm_inputs.get(&format!("new:{gid3}")) else { return };
+                            let st = st.clone();
+                            let text = st.read(cx).value().to_string();
+                            if qc::update(|d| d.add_comment(&gid3, &text)) {
+                                st.update(cx, |i, cx| i.set_value("", window, cx));
+                                // keeps the group unfolded while comments are being added
+                                this.cm_open.insert(gid3.clone());
+                                cx.notify();
+                            }
+                        }))),
+                );
+            }
+            if open && g.comments.is_empty() {
                 group = group.child(div().pb_3().text_xs().text_color(p.text2).child(t("No comments in this group yet").to_string()));
             }
             col = col.child(group);

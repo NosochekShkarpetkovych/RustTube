@@ -985,7 +985,7 @@
   "At least one group has to stay active": "Хотя бы одна группа должна оставаться активной",
   "Comment settings…": "Настройки комментариев…",
   "How the Like + comment button works": "Как работает кнопка «Лайк + комментарий»",
-  "It adds a like (it never removes one) and leaves one comment per video. The comment goes out 1–5 seconds after the click and at least 20 seconds after the previous one. The text is picked at random from all active groups.": "Она ставит лайк (снимать его не умеет) и оставляет один комментарий под видео. Комментарий отправляется через 1–5 секунд после нажатия и не раньше чем через 20 секунд после предыдущего. Текст выбирается случайно из всех активных групп.",
+  "It adds a like (it never removes one) and leaves one comment per video, right after the click, and at least 20 seconds after the previous one. The text is picked at random from all active groups. The arrow beside the button lets you send from one particular group instead.": "Ставит лайк (никогда не снимает его) и оставляет один комментарий под видео сразу после нажатия и не раньше чем через 20 секунд после предыдущего. Текст выбирается случайно из всех активных групп. Стрелка рядом с кнопкой позволяет отправить комментарий именно из одной группы.",
   "Show the comment before sending": "Показывать комментарий перед отправкой",
   "The button puts the text in the comment box, so you can change it and send it yourself. Off: it is sent by itself.": "Кнопка вставляет текст в поле комментария, чтобы вы могли изменить его и отправить сами. Выключено: комментарий отправляется автоматически.",
   "Active": "Активна",
@@ -997,5 +997,9 @@
   "Letter": "Буква",
   "Group name, e.g. funny comments": "Название группы, напр. смешные комментарии",
   "Write a new comment and press Enter": "Напишите новый комментарий и нажмите Enter",
-  "Comment": "Комментарий"
+  "Comment": "Комментарий",
+  "This group has no comments yet": "В этой группе пока нет комментариев",
+  "Send": "Отправить",
+  "Comments: {0}": "Комментариев: {0}",
+  "{0}+ videos": "Видео {0}+"
 }

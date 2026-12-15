@@ -917,6 +917,8 @@ impl WatchPage {
                                 // "Like + comment": a quiet button in the same style as the like pill;
                                 // the arrow beside it picks the active comment groups
                                 let quick_id = w.id.clone();
+                                let quick_menu_id = w.id.clone();
+                                let quick_watch = cx.entity().downgrade();
                                 div()
                                     .flex()
                                     .items_center()
@@ -941,7 +943,7 @@ impl WatchPage {
                                             .active(move |st| st.bg(p.pressed()))
                                             .child(icon("message-square").size_4().text_color(p.text))
                                             .child(translate("Like + comment").to_string())
-                                            .on_click(cx.listener(move |this, _, window, cx| this.quick_like_comment(quick_id.clone(), window, cx))),
+                                            .on_click(cx.listener(move |this, _, window, cx| this.quick_like_comment(quick_id.clone(), None, window, cx))),
                                     )
                                     .child(div().w(px(1.)).h_6().bg(p.border))
                                     .child(
@@ -957,7 +959,7 @@ impl WatchPage {
                                             .active(move |st| st.bg(p.pressed()))
                                             .child(icon("chevron-down").size_4().text_color(p.text))
                                             .on_click(move |ev, window, cx| {
-                                                open_menu(ev.position(), quick_comment_menu(), window, cx);
+                                                open_quick_menu(ev.position(), quick_watch.clone(), quick_menu_id.clone(), window, cx);
                                             }),
                                     )
                             })
@@ -1104,7 +1106,9 @@ impl WatchPage {
 
     /// The "Like + comment" button. It only ever ADDS a like, and leaves at most one
     /// comment per video (see src/quickcomment.rs for the rules). One click, one video.
-    fn quick_like_comment(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// `group`: take the comment from this group only (the "send from this group" button
+    /// of the arrow menu); None: a random one from all the active groups.
+    fn quick_like_comment(&mut self, id: String, group: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         use crate::quickcomment as qc;
         if crate::incognito::active() {
             toast(cx, translate("Turn off Incognito to like or comment"));
@@ -1130,8 +1134,12 @@ impl WatchPage {
             toast(cx, translate("Comments aren't ready for this video, so only the like was added"));
             return;
         };
-        let Some(text) = qc::load().pick(rand::random::<u32>() as usize) else {
-            toast(cx, translate("No comments to send. Add some in Settings → Comments"));
+        let picked = match &group {
+            Some(group) => qc::load().pick_from(group, rand::random::<u32>() as usize),
+            None => qc::load().pick(rand::random::<u32>() as usize),
+        };
+        let Some(text) = picked else {
+            toast(cx, translate(if group.is_some() { "This group has no comments yet" } else { "No comments to send. Add some in Settings → Comments" }));
             return;
         };
         if qc::load().confirm_first {
@@ -1155,9 +1163,7 @@ impl WatchPage {
         }
         // remembered right away, so a second click can't send another one
         qc::update(|d| d.mark_commented(&id));
-        let delay = qc::delay_for(rand::random::<u64>());
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(delay).await;
             let result = if crate::api::web::is_current_session(&account) {
                 let (account, params, text) = (account.clone(), params.clone(), text.clone());
                 blocking(move || innertube::post_comment(&account, &params, &text)).await
@@ -2405,30 +2411,116 @@ fn vote_count(n: u64) -> String {
     out
 }
 
-/// The arrow beside "Like + comment": switch comment groups on and off, or open their settings.
-fn quick_comment_menu() -> Vec<crate::ui::app::MenuItem> {
-    use crate::ui::app::MenuItem;
-    let mut items: Vec<MenuItem> = crate::quickcomment::load()
-        .groups
-        .iter()
-        .map(|g| {
-            let group_id = g.id.clone();
-            MenuItem::new("message-square", crate::quickcomment::Data::label(g), move |_, cx| {
-                let on = !crate::quickcomment::load().groups.iter().any(|g| g.id == group_id && g.enabled);
-                if crate::quickcomment::update(|d| d.set_enabled(&group_id, on)).is_err() {
-                    toast(cx, translate("At least one group has to stay active"));
-                }
-            })
-            .checked(g.enabled)
-        })
-        .collect();
-    let mut settings = MenuItem::new("settings", translate("Comment settings…"), |window, cx| {
-        crate::quickcomment::request_settings();
-        navigate(Route::Settings, window, cx);
-    });
-    settings.divider = true;
-    items.push(settings);
-    items
+/// The arrow beside "Like + comment": one row per comment group, with a round switch
+/// (an animated green tick when the group is active, an empty circle when it is off)
+/// and a "Send" button that likes the video and comments from that very group.
+fn open_quick_menu(pos: Point<Pixels>, watch: WeakEntity<WatchPage>, video: String, window: &mut Window, cx: &mut App) {
+    use crate::ui::app::{MenuContent, MenuWindow, OpenMenu};
+    let menu = cx.new(|_| QuickMenu { watch, video });
+    cx.set_global(MenuWindow(Some(window.window_handle())));
+    cx.set_global(OpenMenu(Some((pos, MenuContent::View(menu.into())))));
+    cx.refresh_windows();
+}
+
+struct QuickMenu {
+    watch: WeakEntity<WatchPage>,
+    video: String,
+}
+
+impl Render for QuickMenu {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::quickcomment as qc;
+        use crate::ui::app::OpenMenu;
+        let p = pal(cx);
+        let data = qc::load();
+        let mut panel = div().w(px(320.)).text_sm().text_color(p.text);
+        for g in data.groups.iter() {
+            let (toggle_id, send_id) = (g.id.clone(), g.id.clone());
+            let on = g.enabled;
+            let empty = g.comments.iter().all(|c| c.text.trim().is_empty());
+            let circle = div()
+                .id(SharedString::from(format!("qm-on-{}", g.id)))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size_6()
+                .rounded_full()
+                .cursor_pointer()
+                .border_1()
+                .border_color(if on { p.members } else { p.text3 })
+                .when(on, |d| {
+                    d.bg(p.members).child(
+                        icon("check").size_4().text_color(white()).with_animation(
+                            SharedString::from(format!("qm-tick-{}", g.id)),
+                            Animation::new(std::time::Duration::from_millis(280)).with_easing(ease_out_quint()),
+                            |svg, t| svg.opacity(t),
+                        ),
+                    )
+                })
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let want = !qc::load().groups.iter().any(|x| x.id == toggle_id && x.enabled);
+                    if qc::update(|d| d.set_enabled(&toggle_id, want)).is_err() {
+                        toast(cx, translate("At least one group has to stay active"));
+                    }
+                    cx.notify();
+                }));
+            let send = div()
+                .id(SharedString::from(format!("qm-send-{}", g.id)))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .px_3()
+                .h_7()
+                .rounded_full()
+                .cursor_pointer()
+                .bg(p.chip)
+                .when(empty, |d| d.opacity(0.45))
+                .hover(move |s| s.bg(p.hover))
+                .child(icon("send").size_4().text_color(p.text))
+                .child(translate("Send").to_string())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.set_global(OpenMenu(None));
+                    cx.refresh_windows();
+                    let (video, group) = (this.video.clone(), send_id.clone());
+                    let _ = this.watch.update(cx, |page, cx| page.quick_like_comment(video, Some(group), window, cx));
+                }));
+            panel = panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .h_10()
+                    .child(circle)
+                    .child(div().flex_1().min_w_0().truncate().child(qc::Data::label(g)))
+                    .child(send),
+            );
+        }
+        panel.child(
+            div()
+                .id("qm-settings")
+                .flex()
+                .items_center()
+                .gap_4()
+                .px_4()
+                .h_9()
+                .mt_1()
+                .border_t_1()
+                .border_color(p.border)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.hover))
+                .child(icon("settings").size_5().text_color(p.text))
+                .child(translate("Comment settings…").to_string())
+                .on_click(cx.listener(|_, _, window, cx| {
+                    cx.set_global(OpenMenu(None));
+                    qc::request_settings();
+                    navigate(Route::Settings, window, cx);
+                    cx.refresh_windows();
+                })),
+        )
+    }
 }
 
 /// Likes / dislikes a video locally and on the signed-in account.

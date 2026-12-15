@@ -32,12 +32,23 @@ pub struct PlaylistPage {
     filter: Option<Entity<gpui_kit::component::input::InputState>>,
     /// 0 playlist order, 1 title, 2 longest, 3 shortest, 4 channel
     sort: u8,
-    /// how many rows are drawn; grows while scrolling (each drawn row holds a thumbnail)
-    shown_limit: usize,
+    /// the rows that are drawn: positions (start, end) in the list after search and sort.
+    /// It follows the scroll position and never holds more than `ROWS_MAX` rows, because
+    /// every drawn row holds a thumbnail (a very long list used to cost gigabytes of RAM)
+    win: (usize, usize),
 }
 
-/// Rows added to a playlist at a time.
+/// Rows drawn when a playlist opens, and added at a time while scrolling.
 const ROWS_STEP: usize = 30;
+/// The most rows drawn at once: scrolling on lets the rows at the far end go.
+const ROWS_MAX: usize = 100;
+/// How close (in rows) the screen may come to the edge of the drawn rows before more are added.
+const ROWS_EDGE: usize = 10;
+/// Every row is exactly this tall (px), which is what lets a spacer stand in for the
+/// rows that are not drawn without the page jumping.
+const ROW_H: f32 = 106.0;
+/// Space above the first row: the page padding and the search and sort bar.
+const LIST_TOP: f32 = 80.0;
 
 impl PlaylistPage {
     pub fn remote(id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -92,26 +103,42 @@ impl PlaylistPage {
         self.filter = Some(f);
     }
 
-    /// Videos after the search filter and sort, with their index in the playlist.
-    fn visible(&self, cx: &App) -> Vec<(usize, VideoItem)> {
+    /// Positions of the videos (in the loaded list) after the search filter and sort.
+    /// Only positions: copying every video on each redraw is what a long list cannot afford.
+    fn visible(&self, cx: &App) -> Vec<usize> {
         let q = self.filter.as_ref().map(|f| f.read(cx).value().trim().to_lowercase()).unwrap_or_default();
-        let mut v: Vec<(usize, VideoItem)> = self
-            .videos
-            .ready()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .enumerate()
-            .filter(|(_, v)| q.is_empty() || v.title.to_lowercase().contains(&q) || v.channel_name.to_lowercase().contains(&q))
+        let Some(all) = self.videos.ready() else { return Vec::new() };
+        let mut v: Vec<usize> = (0..all.len())
+            .filter(|&i| q.is_empty() || all[i].title.to_lowercase().contains(&q) || all[i].channel_name.to_lowercase().contains(&q))
             .collect();
         match self.sort {
-            1 => v.sort_by(|a, b| a.1.title.to_lowercase().cmp(&b.1.title.to_lowercase())),
-            2 => v.sort_by(|a, b| b.1.duration_secs.unwrap_or(0).cmp(&a.1.duration_secs.unwrap_or(0))),
-            3 => v.sort_by(|a, b| a.1.duration_secs.unwrap_or(u64::MAX).cmp(&b.1.duration_secs.unwrap_or(u64::MAX))),
-            4 => v.sort_by(|a, b| a.1.channel_name.to_lowercase().cmp(&b.1.channel_name.to_lowercase())),
+            1 => v.sort_by(|&a, &b| all[a].title.to_lowercase().cmp(&all[b].title.to_lowercase())),
+            2 => v.sort_by(|&a, &b| all[b].duration_secs.unwrap_or(0).cmp(&all[a].duration_secs.unwrap_or(0))),
+            3 => v.sort_by(|&a, &b| all[a].duration_secs.unwrap_or(u64::MAX).cmp(&all[b].duration_secs.unwrap_or(u64::MAX))),
+            4 => v.sort_by(|&a, &b| all[a].channel_name.to_lowercase().cmp(&all[b].channel_name.to_lowercase())),
             _ => {}
         }
         v
+    }
+
+    /// Back to the first rows (a new sort order), with the page scrolled to the top.
+    fn reset_window(&mut self) {
+        self.win = (0, ROWS_STEP);
+        self.scroll.set_offset(Point::default());
+    }
+
+    /// Moves the drawn rows along with the scroll position (see `next_window`).
+    /// True when the rows changed.
+    fn follow_scroll(&mut self, total: usize) -> bool {
+        let off: f32 = (-self.scroll.offset().y).into();
+        let view: f32 = self.scroll.bounds().size.height.into();
+        let view = if view > 0.0 { view } else { 800.0 };
+        let first = ((off - LIST_TOP) / ROW_H).floor().max(0.0) as usize;
+        let last = (((off + view - LIST_TOP) / ROW_H).ceil().max(0.0) as usize).min(total);
+        let next = next_window(self.win, total, first, last);
+        let changed = next != self.win;
+        self.win = next;
+        changed
     }
 
     fn base(source: Source) -> Self {
@@ -132,7 +159,7 @@ impl PlaylistPage {
             authed: false,
             filter: None,
             sort: 0,
-            shown_limit: ROWS_STEP,
+            win: (0, ROWS_STEP),
         }
     }
 
@@ -378,6 +405,89 @@ impl PlaylistPage {
     }
 }
 
+/// The rows to draw (start, end) once the screen shows rows `first..last` of `total`:
+/// more are added at the edge the screen is heading to, and past `ROWS_MAX` the rows at
+/// the other end are let go. When the screen is far from the drawn rows (the scrollbar
+/// was dragged, the list got shorter) the rows are drawn around the screen instead.
+fn next_window(win: (usize, usize), total: usize, first: usize, last: usize) -> (usize, usize) {
+    let mut start = win.0.min(total);
+    let mut end = win.1.min(total).max(start);
+    let old_end = end;
+    if last <= start || first >= end {
+        start = first.min(total).saturating_sub(ROWS_EDGE);
+        end = (last + ROWS_STEP).min(total).max(start);
+    } else {
+        if last + ROWS_EDGE > end && end < total {
+            end = (end + ROWS_STEP).min(total);
+        }
+        if first < start + ROWS_EDGE && start > 0 {
+            start = start.saturating_sub(ROWS_STEP);
+        }
+    }
+    if end - start > ROWS_MAX {
+        if end > old_end {
+            // heading down: the rows at the top go
+            start = end - ROWS_MAX;
+        } else {
+            // heading up: the rows at the bottom go
+            end = start + ROWS_MAX;
+        }
+    }
+    (start, end)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Scrolls the screen (8 rows high) from `from` to `to` one row at a time and lets
+    /// the rows settle after every step, like the redraws do.
+    fn walk(mut win: (usize, usize), total: usize, from: usize, to: usize) -> (usize, usize) {
+        let mut pos = from;
+        loop {
+            for _ in 0..5 {
+                let next = next_window(win, total, pos, (pos + 8).min(total));
+                if next == win {
+                    break;
+                }
+                win = next;
+                assert!(win.1 - win.0 <= ROWS_MAX);
+            }
+            // the screen always has its rows drawn
+            assert!(win.0 <= pos && (pos + 8).min(total) <= win.1, "{win:?} at {pos}");
+            if pos == to {
+                return win;
+            }
+            if to > pos { pos += 1 } else { pos -= 1 }
+        }
+    }
+
+    #[test]
+    fn a_playlist_opens_with_the_first_rows_only() {
+        assert_eq!(next_window((0, ROWS_STEP), 5000, 0, 8), (0, ROWS_STEP));
+        assert_eq!(next_window((0, ROWS_STEP), 12, 0, 8), (0, 12));
+    }
+
+    #[test]
+    fn scrolling_down_never_draws_more_than_the_maximum() {
+        let win = walk((0, ROWS_STEP), 5000, 0, 3000);
+        assert!(win.1 - win.0 <= ROWS_MAX && win.1 > 3000);
+        // and back up again
+        let win = walk(win, 5000, 3000, 0);
+        assert_eq!(win.0, 0);
+        assert!(win.1 - win.0 <= ROWS_MAX);
+    }
+
+    #[test]
+    fn a_dragged_scrollbar_draws_around_the_new_place() {
+        let win = next_window((0, ROWS_STEP), 5000, 2000, 2008);
+        assert!(win.0 <= 2000 && win.1 >= 2008 && win.1 - win.0 <= ROWS_MAX);
+        // a shorter list (a search) pulls the rows back inside it
+        assert_eq!(next_window((900, 1000), 20, 0, 8), (0, 20));
+        assert_eq!(next_window((0, 30), 0, 0, 0), (0, 0));
+    }
+}
+
 impl Render for PlaylistPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(filter) = &self.filter {
@@ -387,8 +497,10 @@ impl Render for PlaylistPage {
         let has_more = self.continuation.is_some();
         let loaded = self.videos.ready().map_or(0, |v| v.len());
         let at_end = near_bottom(&self.scroll, 900.0);
-        if at_end && self.shown_limit < loaded {
-            self.shown_limit += ROWS_STEP;
+        let vis = self.visible(cx);
+        if self.follow_scroll(vis.len()) {
+            // rows left the screen's neighbourhood: their thumbnails can go too
+            cx.defer(|cx| crate::ui::image_cache::trim_while_scrolling(cx));
             cx.notify();
         } else if has_more && !self.loading_more && (self.needs_all(cx) || (at_end && loaded > 0)) {
             // after a failure, try again only when the person scrolls to the end
@@ -397,8 +509,8 @@ impl Render for PlaylistPage {
                 cx.defer_in_entity(|this, cx| this.start_loading_remaining(cx));
             }
         }
-        let videos = self.videos.ready().cloned().unwrap_or_default();
-        let thumb = videos.first().map(|v| v.thumbnail.clone());
+        let thumb = self.videos.ready().and_then(|v| v.first()).map(|v| v.thumbnail.clone());
+        let total_secs: u64 = self.videos.ready().map_or(0, |v| v.iter().filter_map(|v| v.duration_secs).sum());
         let radius = rems(0.75 * thumbnail_corner_scale());
         let local_id = if let Source::Local(id) = self.source { Some(id) } else { None };
         let remote_info = self.info.clone();
@@ -455,8 +567,9 @@ impl Render for PlaylistPage {
                 )
             })
             .child({
-                let total: u64 = videos.iter().filter_map(|v| v.duration_secs).sum();
-                let count = self.count_text.clone().unwrap_or_else(|| tf!("{0} videos", videos.len()));
+                let total = total_secs;
+                // without the count from YouTube, a list that is still being loaded is "N+" instead of a wrong exact number
+                let count = self.count_text.clone().unwrap_or_else(|| if has_more { tf!("{0}+ videos", loaded) } else { tf!("{0} videos", loaded) });
                 // a partly loaded list would show a wrong total
                 let dur = if has_more { String::new() } else if total >= 3600 { tf!("{0} h {1} min", total / 3600, (total % 3600) / 60) } else if total > 0 { tf!("{0} min", total / 60) } else { String::new() };
                 selectable_text("pl-meta", if dur.is_empty() { count } else { format!("{count}, {dur}") }).text_xs().text_color(p.text2)
@@ -522,7 +635,6 @@ impl Render for PlaylistPage {
             Load::Error(e) => error_state(e, cx).into_any_element(),
             Load::Ready(v) if v.is_empty() => empty_state("list-video", "No videos in this playlist yet", "", cx).into_any_element(),
             Load::Ready(_) => {
-                let shown = self.visible(cx);
                 let sort = self.sort;
                 let mut bar = div().flex().items_center().gap_2().pb_3().mb_1().border_b_1().border_color(p.border);
                 if let Some(f) = &self.filter {
@@ -543,22 +655,30 @@ impl Render for PlaylistPage {
                 for (k, label) in [(0u8, "Default"), (1, "Title"), (2, "Longest"), (3, "Shortest"), (4, "Channel")] {
                     bar = bar.child(chip(SharedString::from(format!("pl-sort-{k}")), t(label), sort == k, cx).on_click(cx.listener(move |this, _, _, cx| {
                         this.sort = k;
-                        this.shown_limit = ROWS_STEP;
+                        this.reset_window();
                         cx.notify();
                     })));
                 }
                 let mut col = div().flex().flex_col().gap_1().flex_1().min_w_0().child(bar);
-                if shown.is_empty() {
+                if vis.is_empty() {
                     col = col.child(div().py_8().text_sm().text_color(p.text2).child(t("No videos match")));
                 }
-                let vs = &shown;
+                let total = vis.len();
+                let (win_start, win_end) = (self.win.0.min(total), self.win.1.min(total).max(self.win.0.min(total)));
+                let all = self.videos.ready().map(Vec::as_slice).unwrap_or(&[]);
+                // the rows that are not drawn are stood in for by blank space of the same height
+                let mut rows = div().flex().flex_col().w_full();
+                if win_start > 0 {
+                    rows = rows.child(div().flex_none().w_full().h(px(win_start as f32 * ROW_H)));
+                }
                 // a list of the user's own: local, or an account playlist the account can edit
                 // (its Favorites can be public, so it may not have been loaded through the account)
                 let account_favorites = matches!(&self.source, Source::Remote(id) if crate::ui::app::account_favorites_id(cx).as_ref() == Some(id));
                 let editable = local_id.is_some() || self.authed || account_favorites;
                 // saving to the list being shown makes no sense, so removing takes its place
                 let in_watch_later = self.is_watch_later();
-                for (i, v) in vs.iter().take(self.shown_limit).map(|(i, v)| (*i, v)) {
+                for &i in &vis[win_start..win_end] {
+                    let v = &all[i];
                     let extra = if editable {
                         let (page, rid) = (cx.entity().downgrade(), v.id.clone());
                         let label = if in_watch_later { "Remove from Watch later" } else { "Remove from playlist" };
@@ -573,8 +693,10 @@ impl Render for PlaylistPage {
                     };
                     let row = div()
                         .flex()
+                        .flex_none()
                         .items_center()
                         .gap_2()
+                        .h(px(ROW_H))
                         .child(div().w_6().text_sm().text_color(p.text2).text_center().child((i + 1).to_string()))
                         .child(div().flex_1().min_w_0().child(compact_row_with(
                             v,
@@ -613,8 +735,12 @@ impl Render for PlaylistPage {
                                 cx.notify();
                             })))
                         });
-                    col = col.child(row);
+                    rows = rows.child(row);
                 }
+                if total > win_end {
+                    rows = rows.child(div().flex_none().w_full().h(px((total - win_end) as f32 * ROW_H)));
+                }
+                col = col.child(rows);
                 if self.loading_more {
                     col = col.child(spinner(cx));
                 }
