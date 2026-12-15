@@ -1245,16 +1245,35 @@ pub fn watch_page(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
     Ok(w)
 }
 
+fn chat_continuation(renderer: &Value, kinds: &[&str]) -> Option<(String, u64)> {
+    let entries = renderer.get("continuations")?.as_array()?;
+    entries.iter().find_map(|entry| {
+        kinds.iter().find_map(|kind| {
+            let data = entry.get(*kind)?;
+            let token = data.get("continuation")?.as_str()?;
+            Some((
+                token.to_string(),
+                data.get("timeoutMs").and_then(Value::as_u64).unwrap_or(0),
+            ))
+        })
+    })
+}
+
 fn live_chat_replay_token(renderer: &Value, is_live: bool) -> Option<String> {
     let is_replay = renderer.get("isReplay").and_then(Value::as_bool).unwrap_or(!is_live);
     if !is_replay {
         return None;
     }
-    renderer
-        .pointer("/continuations/0/reloadContinuationData/continuation")
-        .or_else(|| renderer.pointer("/continuations/0/liveChatReplayContinuationData/continuation"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
+    chat_continuation(
+        renderer,
+        &[
+            "liveChatReplayContinuationData",
+            "reloadContinuationData",
+            "timedContinuationData",
+            "invalidationContinuationData",
+        ],
+    )
+    .map(|(token, _)| token)
 }
 
 fn live_chat_tokens(renderer: &Value, is_live: bool) -> Option<(String, String)> {
@@ -1262,17 +1281,24 @@ fn live_chat_tokens(renderer: &Value, is_live: bool) -> Option<(String, String)>
     if is_replay {
         return None;
     }
-    // Only the main token works on its own; the two views differ by one flag.
-    let first = renderer.pointer("/continuations/0/reloadContinuationData/continuation")
-        .and_then(Value::as_str)
-        .map(str::to_string)?;
+    // YouTube has used reload, invalidation and timed continuation variants.
+    let first = chat_continuation(
+        renderer,
+        &["reloadContinuationData", "invalidationContinuationData", "timedContinuationData"],
+    )?.0;
     let menu: Vec<String> = renderer
         .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
         .and_then(Value::as_array)
         .map(|items| {
             items.iter()
-                .filter_map(|item| item.pointer("/continuation/reloadContinuationData/continuation").and_then(Value::as_str))
-                .map(str::to_string)
+                .filter_map(|item| {
+                    item.pointer("/continuation/reloadContinuationData/continuation")
+                        .or_else(|| item.pointer("/serviceEndpoint/continuationCommand/token"))
+                        .or_else(|| item.pointer("/continuation/continuationCommand/token"))
+                        .or_else(|| find(item, "continuationCommand").and_then(|c| c.get("token")))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -1386,9 +1412,28 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
             w.comments_sort = (tok(0), tok(1));
         }
     }
-    if let Some(live_chat) = find(&r, "liveChatRenderer") {
-        w.live_chat_replay = live_chat_replay_token(live_chat, w.is_live);
-        w.live_chat = live_chat_tokens(live_chat, w.is_live);
+    let mut chat_renderers = Vec::new();
+    find_all(&r, "liveChatRenderer", &mut chat_renderers);
+    if let Some(live_chat) = chat_renderers.into_iter().find(|renderer| {
+        chat_continuation(
+            renderer,
+            &[
+                "liveChatReplayContinuationData",
+                "reloadContinuationData",
+                "invalidationContinuationData",
+                "timedContinuationData",
+            ],
+        )
+        .is_some()
+    }) {
+        // Prefer the renderer's own live/replay flag over the less reliable video badge.
+        let renderer_is_live = live_chat
+            .get("isReplay")
+            .and_then(Value::as_bool)
+            .map(|is_replay| !is_replay)
+            .unwrap_or(w.is_live);
+        w.live_chat_replay = live_chat_replay_token(live_chat, renderer_is_live);
+        w.live_chat = live_chat_tokens(live_chat, renderer_is_live);
     }
     if let Some(cnt) = find(&results, "commentsEntryPointHeaderRenderer") {
         w.comment_count_text = opt_text(cnt.get("commentCount"));
@@ -2139,7 +2184,7 @@ fn chat_message(item: &Value) -> Option<ChatMessage> {
 }
 
 fn parse_live_chat_replay_response(r: &Value) -> Result<ChatBatch> {
-    let c = r.pointer("/continuationContents/liveChatContinuation").ok_or_else(|| anyhow!("chat replay is unavailable"))?;
+    let c = find(r, "liveChatContinuation").ok_or_else(|| anyhow!("chat replay is unavailable"))?;
     let mut batch = ChatBatch { timeout_ms: 1000, ..Default::default() };
     for action in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
         let mut nested = Vec::new();
@@ -2154,9 +2199,17 @@ fn parse_live_chat_replay_response(r: &Value) -> Result<ChatBatch> {
             }
         }
     }
-    if let Some(next) = c.pointer("/continuations/0/liveChatReplayContinuationData") {
-        batch.next = next.get("continuation").and_then(Value::as_str).map(str::to_string);
-        batch.timeout_ms = next.get("timeoutMs").and_then(Value::as_u64).unwrap_or(1000);
+    if let Some((next, timeout)) = chat_continuation(
+        c,
+        &[
+            "liveChatReplayContinuationData",
+            "timedContinuationData",
+            "invalidationContinuationData",
+            "reloadContinuationData",
+        ],
+    ) {
+        batch.next = Some(next);
+        if timeout > 0 { batch.timeout_ms = timeout; }
     }
     Ok(batch)
 }
@@ -2174,7 +2227,7 @@ pub fn live_chat_replay(token: &str, player_offset_ms: u64) -> Result<ChatBatch>
 }
 
 fn parse_live_chat_response(r: &Value) -> Result<ChatBatch> {
-    let c = r.pointer("/continuationContents/liveChatContinuation").ok_or_else(|| anyhow!("chat has ended"))?;
+    let c = find(r, "liveChatContinuation").ok_or_else(|| anyhow!("chat has ended"))?;
     let mut batch = ChatBatch { timeout_ms: 5000, ..Default::default() };
     for action in c.get("actions").and_then(Value::as_array).into_iter().flatten() {
         if let Some(message) = action.pointer("/addChatItemAction/item").and_then(chat_message) {
@@ -2192,16 +2245,17 @@ fn parse_live_chat_response(r: &Value) -> Result<ChatBatch> {
             }
         }
     }
-    let continuation = c.pointer("/continuations/0");
-    let next = continuation.and_then(|entry| {
-        ["timedContinuationData", "invalidationContinuationData", "reloadContinuationData"]
-            .iter()
-            .find_map(|key| entry.get(*key))
-            .or_else(|| entry.as_object().and_then(|object| object.values().next()))
-    });
-    if let Some(next) = next {
-        batch.next = next.get("continuation").and_then(Value::as_str).map(str::to_string);
-        batch.timeout_ms = next.get("timeoutMs").and_then(Value::as_u64).unwrap_or(5000);
+    if let Some((next, timeout)) = chat_continuation(
+        c,
+        &[
+            "timedContinuationData",
+            "invalidationContinuationData",
+            "reloadContinuationData",
+            "liveChatReplayContinuationData",
+        ],
+    ) {
+        batch.next = Some(next);
+        if timeout > 0 { batch.timeout_ms = timeout; }
     }
     Ok(batch)
 }
