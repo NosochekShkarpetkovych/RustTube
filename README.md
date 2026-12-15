@@ -41,12 +41,36 @@ I wanted a few extra things for myself.
 
 - **Its own name and look**: ShkarpetTube, with its own logo, wordmark and app icon, and a choice of logo style in the settings (the new one, the old one, the Rust one, or none).
 - **StopRU**: hides Russian-language videos, recognised by the letters ы, ъ, э and ё in the title or channel name (Bulgarian and Belarusian use some of them too, so those can be caught by mistake). It can also send YouTube "Not interested" or "Don't recommend channel" for them, a few seconds apart.
-- **Incognito mode**: masks the signed-in YouTube account and the connected browser session, and pauses writing history and searches. It is always off again after a restart.
 - **Like + comment button** under videos: likes the video and posts a comment picked from your own comment groups (*Settings → Comments*). Groups can be enabled or disabled, folded in settings, and used directly from the button's menu. A video gets at most one comment from the app; comments are sent immediately when allowed, with a 20-second minimum gap between sends. There is no batch mode.
 - **Home feed cache**: the last Home recommendations are reused on startup when they are less than 45 minutes old. F5 and the refresh button still request a fresh feed.
 - **Large playlist memory use**: playlist rows are virtualized, starting with 30 rows and expanding as you scroll, up to 100 rendered rows at a time. Rows outside that window are released as you move through the playlist.
 - **Volume control**: the mouse wheel adjusts the volume when the pointer is over the music-player volume slider.
 - **Updates only from this repository's releases**: the in-app updater ignores release files from any other repository, including the originals.
+
+### Recent fixes and improvements
+
+The latest Windows-focused update addresses **7 reported problem areas**:
+
+- **Video statistics**: improved parsing of view counts and channel subscriber counts, so they can appear wherever YouTube provides them.
+- **Live chat**: clearer chat filters (*Top chat* / *All messages*) and improved chat handling. Reading chat is supported; sending messages requires signing in to YouTube. Moderator tools are not included.
+- **Channel avatars**: failed image requests can retry, helping avatars recover from temporary network errors instead of staying blank.
+- **Playlist artwork**: corrected thumbnail sizing and cropping to prevent the preview from appearing pushed down with an unwanted black strip.
+- **Watch history**: a video is considered watched based on playback progress, not merely because it appeared in history. The watched threshold is 90%.
+- **Clear watched items**: improved the layout of the history action, and partial watches are no longer treated as completed views.
+- **Ukrainian wording**: replaced confusing translations such as “короткі” with the familiar product name **Shorts**.
+
+### Interface customization
+
+ShkarpetTube also adds controls for a cleaner, more personal window layout:
+
+- Choose whether to show the top toolbar settings control, the sidebar settings entry, or both.
+- Show or hide the **+** (new tab), Back/Forward arrows, refresh and download buttons in the top bar.
+- When toolbar controls are hidden, the video search / YouTube link field expands to use the freed space, while keeping a sensible maximum width instead of stretching across the entire bar.
+- Toolbar elements appear and disappear with smooth animations in both directions.
+- Optionally enable window dragging from the left sidebar strip, similar to Zen Browser. By default, toolbar buttons remain normal buttons; when the setting is enabled, dragging from that area can move the app window even if the pointer starts over a control. With the setting off, use an empty draggable area as usual.
+- The account section in the left sidebar uses **“Ви”** instead of **“Ти”**.
+
+These descriptions document the intended app behaviour. Live-chat sending still depends on YouTube sign-in and the request being accepted by YouTube; moderator tools are not part of this update.
 
 Everything else below comes from the originals.
 
