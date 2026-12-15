@@ -436,6 +436,8 @@ impl WatchPage {
             .when(height.is_none(), |d| d.h(px(440.)))
             .overflow_y_scroll()
             .track_scroll(&chat.scroll)
+            // Keep wheel events inside the replay list instead of letting the page/player parent consume them.
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_1()
