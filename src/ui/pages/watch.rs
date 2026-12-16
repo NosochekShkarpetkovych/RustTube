@@ -412,36 +412,26 @@ impl WatchPage {
 
     fn send_chat(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.trim().to_string();
-        if text.is_empty() {
-            return;
-        }
-        if !crate::api::auth::signed_in() {
+        if text.is_empty() { return; }
+        if !crate::api::auth::signed_in() && !crate::api::web::connected() {
             toast(cx, translate("Sign in to chat"));
             return;
         }
         let Some(w) = self.info.ready() else { return };
         let (channel, video) = (w.channel.id.clone(), w.id.clone());
         let Some(chat) = &mut self.chat else { return };
-        if chat.sending {
-            return;
-        }
-        let chat_token = chat.token.clone();
+        if chat.replay || chat.sending { return; }
         chat.sending = true;
         chat.input.update(cx, |st, cx| st.set_value("", window, cx));
         cx.spawn(async move |this, cx| {
             let t = text.clone();
-            let res = blocking(move || crate::api::auth::send_live_chat(&channel, &video, &t, chat_token.as_deref())).await;
+            let res = blocking(move || crate::api::auth::send_live_chat(&channel, &video, &t)).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(chat) = &mut this.chat {
-                    chat.sending = false;
-                }
-                if let Err(e) = res {
-                    toast(cx, tf!("Message not sent: {0}", e));
-                }
+                if let Some(chat) = &mut this.chat { chat.sending = false; }
+                if let Err(e) = res { toast(cx, tf!("Message not sent: {0}", e)); }
                 cx.notify();
             });
-        })
-        .detach();
+        }).detach();
     }
 
     fn render_chat(&mut self, height: Option<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
