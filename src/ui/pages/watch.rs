@@ -340,7 +340,7 @@ impl WatchPage {
                 last_offset_ms = current_offset_ms;
                 last_checked_at = std::time::Instant::now();
                 let t = token.clone();
-                let res = blocking(move || {
+                let mut res = blocking(move || {
                     if replay { innertube::live_chat_replay(&t, current_offset_ms) } else { innertube::live_chat(&t) }
                 }).await;
                 if replay {
