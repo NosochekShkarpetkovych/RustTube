@@ -435,14 +435,10 @@ impl WatchPage {
     }
 
     fn render_chat(&mut self, height: Option<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (live, replay_available) = self.info.ready()
-            .map(|w| (w.live_chat.is_some(), w.live_chat_replay.is_some()))
-            .unwrap_or_default();
+        let (live, replay_available) = self.info.ready().map(|w| (w.live_chat.is_some(), w.live_chat_replay.is_some())).unwrap_or_default();
         let p = pal(cx);
         let chat = self.chat.as_ref()?;
-        if !live && !replay_available && chat.error.is_none() {
-            return None;
-        }
+        if !live && !replay_available && chat.error.is_none() { return None; }
         let header = div()
             .flex()
             .items_center()
@@ -452,7 +448,7 @@ impl WatchPage {
             .border_b_1()
             .border_color(p.border)
             .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate(if chat.replay { "Chat replay" } else { "Live chat" })))
-            .when(live && !chat.replay, |d| d.child(chip("chat-top", translate("Top chat"), chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("YouTube's selection: the most relevant messages, likely spam filtered out")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
+            .when(live && !chat.replay, |d| d.child(chip("chat-top", translate("Top"), chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if !c.top {
                         c.top = true;
@@ -460,7 +456,7 @@ impl WatchPage {
                     }
                 }
             }))))
-            .when(live && !chat.replay, |d| d.child(chip("chat-all", translate("All messages"), !chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("Every message as it arrives, nothing filtered")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
+            .when(live && !chat.replay, |d| d.child(chip("chat-all", translate("All"), !chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if c.top {
                         c.top = false;
@@ -468,12 +464,9 @@ impl WatchPage {
                     }
                 }
             }))))
-            .when(replay_available, |d| d.child(chip("chat-replay", translate("Replay chat"), chat.replay, cx).on_click(cx.listener(|this, _, _, cx| {
-                let should_start = this.chat.as_ref().is_some_and(|chat| !chat.replay);
-                if should_start {
-                    if let Some(chat) = &mut this.chat { chat.replay = true; }
-                    this.start_chat(cx);
-                }
+            .when(replay_available, |d| d.child(chip("chat-replay", translate(if chat.replay { "Live chat" } else { "Replay chat" }), chat.replay, cx).on_click(cx.listener(|this, _, _, cx| {
+                if let Some(chat) = &mut this.chat { chat.replay = !chat.replay; }
+                this.start_chat(cx);
             }))))
             .child(
                 icon_button("chat-hide", if chat.hidden { "chevron-down" } else { "chevron-up" }, cx)
@@ -492,7 +485,7 @@ impl WatchPage {
             .border_1()
             .border_color(p.border)
             .overflow_hidden()
-            .when(!chat.hidden, |d| d.when_some(height, |d, h| d.h(h)))
+            .when(!chat.hidden, |d| d.when_some(height, |d, h| d.flex_none().h(h)))
             .child(header);
         if chat.hidden {
             return Some(panel.into_any_element());
@@ -540,9 +533,9 @@ impl WatchPage {
                                 .child(selectable_text(SharedString::from(format!("chat-a-{msg_key}")), m.author.clone()).text_color(name_color).font_weight(FontWeight::MEDIUM))
                                 .when(m.role == ChatRole::Moderator, |d| d.child(icon("wrench").size_3().text_color(name_color)))
                                 .when(m.verified, |d| d.child(icon("circle-check").size_3().text_color(p.text2)))
-                                .when_some(m.paid.clone(), |d, a| d.child(div().px_1p5().rounded_md().bg(rgb(0xe62117)).text_color(white()).text_xs().font_weight(FontWeight::BOLD).child(a)))
-                                .child(selectable_text(SharedString::from(format!("chat-m-{msg_key}")), m.text.clone()).text_color(p.text)),
-                        ),
+                                .when_some(m.paid.clone(), |d, a| d.child(div().px_1p5().rounded_md().bg(rgb(0xe62117)).text_color(white()).text_xs().font_weight(FontWeight::BOLD).child(a))),
+                        )
+                        .child(selectable_text(SharedString::from(format!("chat-m-{msg_key}")), m.text.clone()).text_color(p.text)),
                 );
             if m.paid.is_some() {
                 row = row.px_2().rounded_lg().bg(p.hover);
@@ -580,6 +573,9 @@ impl WatchPage {
                     }
                 })))
             });
+        // Beside the player the panel is as tall as it, so the wrapper must take the room
+        // left between the header and the input (flex, shrinkable): as a plain block it
+        // grew to every message, the list never scrolled and pushed the input away (#529).
         let wrap = nested_scroll("chat-wrap", list).when(height.is_some(), |d| d.flex().flex_col().flex_1().min_h_0());
         panel = panel.child(wrap).when(live && !chat.replay, |d| d.child(input_row));
         Some(panel.into_any_element())
