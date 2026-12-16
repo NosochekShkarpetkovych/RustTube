@@ -296,6 +296,16 @@ impl WatchPage {
                         });
                     }
                 }
+                // A replay continuation is tied to the video timeline. Do not
+                // consume it while paused: doing so advances chat independently of
+                // playback and makes the replay run ahead of the video.
+                if replay && paused {
+                    last_offset_ms = current_offset_ms;
+                    last_checked_at = std::time::Instant::now();
+                    this.update(cx, |this, cx| cx.background_executor().timer(std::time::Duration::from_millis(200))).ok();
+                    cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+                    continue;
+                }
                 last_offset_ms = current_offset_ms;
                 last_checked_at = std::time::Instant::now();
                 let t = token.clone();
@@ -467,8 +477,6 @@ impl WatchPage {
             .when(height.is_none(), |d| d.h(px(440.)))
             .overflow_y_scroll()
             .track_scroll(&chat.scroll)
-            // Keep wheel events inside the replay list instead of letting the page/player parent consume them.
-            .on_scroll(|_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_1()
