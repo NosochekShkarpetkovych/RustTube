@@ -2198,6 +2198,7 @@ fn chat_message(item: &Value) -> Option<ChatMessage> {
         role,
         verified,
         paid,
+        video_offset_ms: None,
     })
 }
 
@@ -2210,8 +2211,12 @@ fn parse_live_chat_replay_response(r: &Value) -> Result<ChatBatch> {
         for replay_action in nested {
             let mut items = Vec::new();
             find_all(replay_action, "addChatItemAction", &mut items);
+            let video_offset_ms = replay_action
+                .get("videoOffsetTimeMsec")
+                .and_then(|value| value.as_str().and_then(|s| s.parse::<u64>().ok()).or_else(|| value.as_u64()));
             for item in items {
-                if let Some(message) = item.pointer("/item").and_then(chat_message) {
+                if let Some(mut message) = item.pointer("/item").and_then(chat_message) {
+                    message.video_offset_ms = video_offset_ms;
                     batch.messages.push(message);
                 }
             }
@@ -2388,7 +2393,7 @@ mod live_chat_parse_tests {
     fn replay_chat_parses_nested_actions_and_replay_continuation() {
         let response = json!({
             "continuationContents": { "liveChatContinuation": {
-                "actions": [{ "replayChatItemAction": { "actions": [
+                "actions": [{ "replayChatItemAction": { "videoOffsetTimeMsec": "12500", "actions": [
                     { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
                         "id": "r1",
                         "authorName": { "simpleText": "Viewer" },
@@ -2407,6 +2412,7 @@ mod live_chat_parse_tests {
         let batch = parse_live_chat_replay_response(&response).unwrap();
         assert_eq!(batch.messages.len(), 1);
         assert_eq!(batch.messages[0].text, "hello from the replay");
+        assert_eq!(batch.messages[0].video_offset_ms, Some(12_500));
         assert_eq!(batch.next.as_deref(), Some("replay-next"));
         assert_eq!(batch.timeout_ms, 1200);
     }

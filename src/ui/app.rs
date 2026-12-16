@@ -3224,7 +3224,9 @@ impl AppView {
             .child(left_group)
             .child(drag_gap("drag-l").flex_none().w(px(16.)))
             .child(search)
-            .child(drag_gap("drag-r").flex_1().min_w(px(8.)))
+            // This spacer used to take half of the remaining row width, leaving
+            // a large empty gap and preventing the search field from expanding.
+            .child(drag_gap("drag-r").flex_none().w(px(8.)))
             .child(right_group)
             .child(drag_gap("drag-c").w_3())
             .when(!cfg!(target_os = "macos"), |d| d.child(window_controls(maximized, cx)));

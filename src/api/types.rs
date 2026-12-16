@@ -329,6 +329,8 @@ pub struct ChatMessage {
     pub verified: bool,
     /// Super Chat amount ("₹100.00")
     pub paid: Option<String>,
+    /// Timestamp on the recorded video's timeline (chat replay only).
+    pub video_offset_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default)]

@@ -269,6 +269,10 @@ impl WatchPage {
         cx.spawn(async move |this, cx| {
             let mut last_offset_ms = offset_ms;
             let mut last_checked_at = std::time::Instant::now();
+            // YouTube replay responses may contain several messages scheduled at
+            // different points on the recording's timeline. Keep them queued until
+            // the player reaches each message's timestamp.
+            let mut replay_pending: Vec<ChatMessage> = Vec::new();
             loop {
                 let (current_offset_ms, speed, paused) = this
                     .update(cx, |this, cx| {
@@ -276,12 +280,40 @@ impl WatchPage {
                         ((p.time.max(0.0) * 1000.0) as u64, p.speed.max(0.1), p.paused)
                     })
                     .unwrap_or((offset_ms, 1.0, false));
+                if replay && !replay_pending.is_empty() {
+                    let mut due = Vec::new();
+                    replay_pending.retain(|message| {
+                        if message.video_offset_ms.map_or(true, |at| at <= current_offset_ms) {
+                            due.push(message.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    if !due.is_empty() {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(chat) = &mut this.chat {
+                                if chat.generation == generation {
+                                    chat.messages.extend(due);
+                                    if chat.messages.len() > CHAT_KEEP {
+                                        let cut = chat.messages.len() - CHAT_KEEP;
+                                        chat.messages.drain(..cut);
+                                    }
+                                    chat.scroll.scroll_to_bottom();
+                                }
+                            }
+                            cx.notify();
+                        });
+                    }
+                }
                 if replay {
                     let elapsed_ms = last_checked_at.elapsed().as_millis() as f64;
                     let expected_delta = if paused { 0.0 } else { elapsed_ms * speed };
                     let actual_delta = current_offset_ms as i64 - last_offset_ms as i64;
                     let seeked = actual_delta < -2500 || actual_delta as f64 > expected_delta + 6000.0;
                     if seeked {
+                        // Discard messages queued for the old playback position.
+                        replay_pending.clear();
                         token = replay_start_token.clone();
                         let _ = this.update(cx, |this, cx| {
                             if let Some(chat) = &mut this.chat {
@@ -308,9 +340,14 @@ impl WatchPage {
                 last_offset_ms = current_offset_ms;
                 last_checked_at = std::time::Instant::now();
                 let t = token.clone();
-                let res = blocking(move || {
+                let mut res = blocking(move || {
                     if replay { innertube::live_chat_replay(&t, current_offset_ms) } else { innertube::live_chat(&t) }
                 }).await;
+                if replay {
+                    if let Ok(batch) = &mut res {
+                        replay_pending.extend(batch.messages.drain(..));
+                    }
+                }
                 let mut wait = 5000;
                 let keep_going = this
                     .update(cx, |this, cx| {
@@ -635,6 +672,7 @@ impl WatchPage {
                         });
                         let comments_token = w.comments_token.clone();
                         let has_chat = w.live_chat.is_some() || w.live_chat_replay.is_some();
+                        let is_live_video = w.is_live;
                         // Recorded videos often expose only the replay token. Start that mode
                         // immediately instead of trying the live-chat endpoint with no token.
                         if w.live_chat.is_none() && w.live_chat_replay.is_some() {
@@ -647,7 +685,9 @@ impl WatchPage {
                         }
                         crate::ui::app::remember_title(&w.id, &w.title);
                         this.info = Load::Ready(w);
-                        if has_chat {
+                        // Also surface a useful status when YouTube marks the video
+                        // live but omits its chat continuation from watch-next.
+                        if has_chat || is_live_video {
                             this.start_chat(cx);
                         }
                         if !s.hide_comments {
