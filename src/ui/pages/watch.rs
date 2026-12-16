@@ -302,7 +302,6 @@ impl WatchPage {
                 if replay && paused {
                     last_offset_ms = current_offset_ms;
                     last_checked_at = std::time::Instant::now();
-                    this.update(cx, |this, cx| cx.background_executor().timer(std::time::Duration::from_millis(200))).ok();
                     cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
                     continue;
                 }
