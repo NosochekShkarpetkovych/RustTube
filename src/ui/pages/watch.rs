@@ -392,7 +392,7 @@ impl WatchPage {
                                 }
                             }
                             Err(e) => {
-                                chat.error = Some(format!("{}: {}", translate("Could not load chat, retrying…"), crate::ui::friendly_error(&e.to_string())));
+                                chat.error = Some(format!("{}: {e:#}", translate("Could not load chat, retrying…")));
                                 wait = 10000;
                                 true
                             }
