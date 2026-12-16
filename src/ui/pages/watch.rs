@@ -312,6 +312,8 @@ impl WatchPage {
                     let actual_delta = current_offset_ms as i64 - last_offset_ms as i64;
                     let seeked = actual_delta < -2500 || actual_delta as f64 > expected_delta + 6000.0;
                     if seeked {
+                        // Discard messages queued for the old playback position.
+                        replay_pending.clear();
                         token = replay_start_token.clone();
                         let _ = this.update(cx, |this, cx| {
                             if let Some(chat) = &mut this.chat {
@@ -670,6 +672,7 @@ impl WatchPage {
                         });
                         let comments_token = w.comments_token.clone();
                         let has_chat = w.live_chat.is_some() || w.live_chat_replay.is_some();
+                        let is_live_video = w.is_live;
                         // Recorded videos often expose only the replay token. Start that mode
                         // immediately instead of trying the live-chat endpoint with no token.
                         if w.live_chat.is_none() && w.live_chat_replay.is_some() {
@@ -682,7 +685,9 @@ impl WatchPage {
                         }
                         crate::ui::app::remember_title(&w.id, &w.title);
                         this.info = Load::Ready(w);
-                        if has_chat {
+                        // Also surface a useful status when YouTube marks the video
+                        // live but omits its chat continuation from watch-next.
+                        if has_chat || is_live_video {
                             this.start_chat(cx);
                         }
                         if !s.hide_comments {
