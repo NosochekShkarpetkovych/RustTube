@@ -1260,9 +1260,27 @@ fn chat_continuation(renderer: &Value, kinds: &[&str]) -> Option<(String, u64)> 
     })
 }
 
+/// Prefer YouTube's explicit replay flag. When it is absent, infer the mode
+/// from the continuation type rather than the video badge: live broadcasts can
+/// omit the newer isLive view-count field in watch-next responses.
+fn live_chat_is_replay(renderer: &Value, is_live: bool) -> bool {
+    if let Some(is_replay) = renderer.get("isReplay").and_then(Value::as_bool) {
+        return is_replay;
+    }
+    let has_replay_token = chat_continuation(renderer, &["liveChatReplayContinuationData"]).is_some();
+    let has_live_token = chat_continuation(
+        renderer,
+        &["reloadContinuationData", "invalidationContinuationData", "timedContinuationData"],
+    ).is_some();
+    if has_replay_token != has_live_token {
+        has_replay_token
+    } else {
+        !is_live
+    }
+}
+
 fn live_chat_replay_token(renderer: &Value, is_live: bool) -> Option<String> {
-    let is_replay = renderer.get("isReplay").and_then(Value::as_bool).unwrap_or(!is_live);
-    if !is_replay {
+    if !live_chat_is_replay(renderer, is_live) {
         return None;
     }
     chat_continuation(
@@ -1278,8 +1296,7 @@ fn live_chat_replay_token(renderer: &Value, is_live: bool) -> Option<String> {
 }
 
 fn live_chat_tokens(renderer: &Value, is_live: bool) -> Option<(String, String)> {
-    let is_replay = renderer.get("isReplay").and_then(Value::as_bool).unwrap_or(!is_live);
-    if is_replay {
+    if live_chat_is_replay(renderer, is_live) {
         return None;
     }
     // YouTube has used reload, invalidation and timed continuation variants.
@@ -2306,6 +2323,17 @@ mod live_chat_parse_tests {
             ]
         });
         assert_eq!(live_chat_replay_token(&renderer, false).as_deref(), Some("replay-valid"));
+    }
+
+    #[test]
+    fn live_chat_continuation_type_overrides_missing_live_badge() {
+        let renderer = json!({
+            "continuations": [
+                { "reloadContinuationData": { "continuation": "live-token" } }
+            ]
+        });
+        assert_eq!(live_chat_tokens(&renderer, false).unwrap().0, "live-token");
+        assert!(live_chat_replay_token(&renderer, false).is_none());
     }
 
     #[test]
