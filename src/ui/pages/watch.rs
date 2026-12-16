@@ -262,12 +262,43 @@ impl WatchPage {
         chat.error = None;
         chat.token = None;
         let generation = chat.generation;
+        // A replay continuation advances as the video plays. After a seek, restart
+        // from the original token at the new player offset so the replay catches up
+        // at the requested point instead of continuing from the old timeline.
+        let replay_start_token = token.clone();
         cx.spawn(async move |this, cx| {
+            let mut last_offset_ms = offset_ms;
+            let mut last_checked_at = std::time::Instant::now();
             loop {
                 let t = token.clone();
-                let current_offset_ms = this
-                    .update(cx, |this, cx| (this.player.read(cx).time.max(0.0) * 1000.0) as u64)
-                    .unwrap_or(offset_ms);
+                let (current_offset_ms, speed, paused) = this
+                    .update(cx, |this, cx| {
+                        let p = this.player.read(cx);
+                        ((p.time.max(0.0) * 1000.0) as u64, p.speed.max(0.1), p.paused)
+                    })
+                    .unwrap_or((offset_ms, 1.0, false));
+                if replay {
+                    let elapsed_ms = last_checked_at.elapsed().as_millis() as f64;
+                    let expected_delta = if paused { 0.0 } else { elapsed_ms * speed };
+                    let actual_delta = current_offset_ms as i64 - last_offset_ms as i64;
+                    let seeked = actual_delta < -2500 || actual_delta as f64 > expected_delta + 6000.0;
+                    if seeked {
+                        token = replay_start_token.clone();
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(chat) = &mut this.chat {
+                                if chat.generation == generation {
+                                    chat.messages.clear();
+                                    chat.error = None;
+                                    chat.token = None;
+                                    chat.scroll.set_offset(point(px(0.), px(0.)));
+                                }
+                            }
+                            cx.notify();
+                        });
+                    }
+                }
+                last_offset_ms = current_offset_ms;
+                last_checked_at = std::time::Instant::now();
                 let res = blocking(move || {
                     if replay { innertube::live_chat_replay(&t, current_offset_ms) } else { innertube::live_chat(&t) }
                 }).await;
