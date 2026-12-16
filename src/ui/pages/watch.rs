@@ -26,8 +26,6 @@ struct LiveChat {
     /// bumped to stop the running poll loop when switching views
     generation: u64,
     sending: bool,
-    /// the poll's current continuation, which also carries what sending a message needs
-    token: Option<String>,
     input: Entity<InputState>,
     scroll: ScrollHandle,
     _input_sub: Subscription,
@@ -228,7 +226,6 @@ impl WatchPage {
             hidden: false,
             generation: 0,
             sending: false,
-            token: None,
             input,
             scroll: ScrollHandle::new(),
             _input_sub: sub,
@@ -243,6 +240,12 @@ impl WatchPage {
         let offset_ms = (self.player.read(cx).time.max(0.0) * 1000.0) as u64;
         let Some(chat) = &mut self.chat else { return };
         let replay = chat.replay;
+        // Invalidate the previous poll loop before checking the new mode's token.
+        // Otherwise switching to a mode without a continuation leaves the old loop alive.
+        chat.generation += 1;
+        chat.messages.clear();
+        chat.error = None;
+        let generation = chat.generation;
         let token = if replay {
             replay_token
         } else {
@@ -257,11 +260,6 @@ impl WatchPage {
             cx.notify();
             return;
         };
-        chat.generation += 1;
-        chat.messages.clear();
-        chat.error = None;
-        chat.token = None;
-        let generation = chat.generation;
         // A replay continuation advances as the video plays. After a seek, restart
         // from the original token at the new player offset so the replay catches up
         // at the requested point instead of continuing from the old timeline.
@@ -281,6 +279,13 @@ impl WatchPage {
                     })
                     .unwrap_or((offset_ms, 1.0, false));
                 if replay && !replay_pending.is_empty() {
+                    let at_bottom = this.update(cx, |this, _| {
+                        this.chat.as_ref().is_some_and(|chat| {
+                            let off: f32 = (-chat.scroll.offset().y).into();
+                            let max: f32 = chat.scroll.max_offset().y.into();
+                            max <= 0.0 || off >= max - 40.0
+                        })
+                    }).unwrap_or(true);
                     let mut due = Vec::new();
                     replay_pending.retain(|message| {
                         if message.video_offset_ms.map_or(true, |at| at <= current_offset_ms) {
@@ -299,7 +304,7 @@ impl WatchPage {
                                         let cut = chat.messages.len() - CHAT_KEEP;
                                         chat.messages.drain(..cut);
                                     }
-                                    chat.scroll.scroll_to_bottom();
+                                    if at_bottom { chat.scroll.scroll_to_bottom(); }
                                 }
                             }
                             cx.notify();
@@ -320,7 +325,6 @@ impl WatchPage {
                                 if chat.generation == generation {
                                     chat.messages.clear();
                                     chat.error = None;
-                                    chat.token = None;
                                     chat.scroll.set_offset(point(px(0.), px(0.)));
                                 }
                             }
@@ -378,7 +382,6 @@ impl WatchPage {
                                 wait = b.timeout_ms.clamp(1000, 10000);
                                 match b.next {
                                     Some(n) => {
-                                        chat.token = Some(n.clone());
                                         token = n;
                                         true
                                     }
@@ -448,7 +451,7 @@ impl WatchPage {
             .border_b_1()
             .border_color(p.border)
             .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate(if chat.replay { "Chat replay" } else { "Live chat" })))
-            .when(live && !chat.replay, |d| d.child(chip("chat-top", translate("Top"), chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
+            .when(live && !chat.replay, |d| d.child(chip("chat-top", translate("Top chat"), chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if !c.top {
                         c.top = true;
@@ -456,7 +459,7 @@ impl WatchPage {
                     }
                 }
             }))))
-            .when(live && !chat.replay, |d| d.child(chip("chat-all", translate("All"), !chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
+            .when(live && !chat.replay, |d| d.child(chip("chat-all", translate("All messages"), !chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if c.top {
                         c.top = false;
