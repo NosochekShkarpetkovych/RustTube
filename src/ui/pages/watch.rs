@@ -451,7 +451,7 @@ impl WatchPage {
             .border_b_1()
             .border_color(p.border)
             .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate(if chat.replay { "Chat replay" } else { "Live chat" })))
-            .when(live && !chat.replay, |d| d.child(chip("chat-top", translate("Top chat"), chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
+            .when(live && !chat.replay, |d| d.child(chip("chat-top", translate("Top chat"), chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("YouTube's selection: the most relevant messages, likely spam filtered out")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if !c.top {
                         c.top = true;
@@ -459,7 +459,7 @@ impl WatchPage {
                     }
                 }
             }))))
-            .when(live && !chat.replay, |d| d.child(chip("chat-all", translate("All messages"), !chat.top, cx).on_click(cx.listener(|this, _, _, cx| {
+            .when(live && !chat.replay, |d| d.child(chip("chat-all", translate("All messages"), !chat.top, cx).tooltip(|window, cx| Tooltip::new(translate("Every message as it arrives, nothing filtered")).build(window, cx)).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(c) = &mut this.chat {
                     if c.top {
                         c.top = false;
