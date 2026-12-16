@@ -26,8 +26,6 @@ struct LiveChat {
     /// bumped to stop the running poll loop when switching views
     generation: u64,
     sending: bool,
-    /// the poll's current continuation, which also carries what sending a message needs
-    token: Option<String>,
     input: Entity<InputState>,
     scroll: ScrollHandle,
     _input_sub: Subscription,
@@ -208,7 +206,7 @@ impl WatchPage {
     fn make_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let placeholder = if crate::incognito::active() {
             "Turn off Incognito to chat"
-        } else if crate::api::auth::signed_in() {
+        } else if crate::api::auth::signed_in() || crate::api::web::connected() {
             "Chat…"
         } else {
             "Sign in to chat"
@@ -228,7 +226,6 @@ impl WatchPage {
             hidden: false,
             generation: 0,
             sending: false,
-            token: None,
             input,
             scroll: ScrollHandle::new(),
             _input_sub: sub,
@@ -243,6 +240,12 @@ impl WatchPage {
         let offset_ms = (self.player.read(cx).time.max(0.0) * 1000.0) as u64;
         let Some(chat) = &mut self.chat else { return };
         let replay = chat.replay;
+        // Invalidate the previous poll loop before checking the new mode's token.
+        // Otherwise switching to a mode without a continuation leaves the old loop alive.
+        chat.generation += 1;
+        chat.messages.clear();
+        chat.error = None;
+        let generation = chat.generation;
         let token = if replay {
             replay_token
         } else {
@@ -257,11 +260,6 @@ impl WatchPage {
             cx.notify();
             return;
         };
-        chat.generation += 1;
-        chat.messages.clear();
-        chat.error = None;
-        chat.token = None;
-        let generation = chat.generation;
         // A replay continuation advances as the video plays. After a seek, restart
         // from the original token at the new player offset so the replay catches up
         // at the requested point instead of continuing from the old timeline.
@@ -281,6 +279,13 @@ impl WatchPage {
                     })
                     .unwrap_or((offset_ms, 1.0, false));
                 if replay && !replay_pending.is_empty() {
+                    let at_bottom = this.update(cx, |this, _| {
+                        this.chat.as_ref().is_some_and(|chat| {
+                            let off: f32 = (-chat.scroll.offset().y).into();
+                            let max: f32 = chat.scroll.max_offset().y.into();
+                            max <= 0.0 || off >= max - 40.0
+                        })
+                    }).unwrap_or(true);
                     let mut due = Vec::new();
                     replay_pending.retain(|message| {
                         if message.video_offset_ms.map_or(true, |at| at <= current_offset_ms) {
@@ -299,7 +304,7 @@ impl WatchPage {
                                         let cut = chat.messages.len() - CHAT_KEEP;
                                         chat.messages.drain(..cut);
                                     }
-                                    chat.scroll.scroll_to_bottom();
+                                    if at_bottom { chat.scroll.scroll_to_bottom(); }
                                 }
                             }
                             cx.notify();
@@ -320,7 +325,6 @@ impl WatchPage {
                                 if chat.generation == generation {
                                     chat.messages.clear();
                                     chat.error = None;
-                                    chat.token = None;
                                     chat.scroll.set_offset(point(px(0.), px(0.)));
                                 }
                             }
@@ -378,7 +382,6 @@ impl WatchPage {
                                 wait = b.timeout_ms.clamp(1000, 10000);
                                 match b.next {
                                     Some(n) => {
-                                        chat.token = Some(n.clone());
                                         token = n;
                                         true
                                     }
@@ -389,7 +392,7 @@ impl WatchPage {
                                 }
                             }
                             Err(e) => {
-                                chat.error = Some(format!("{}: {}", translate("Could not load chat, retrying…"), crate::ui::friendly_error(&e.to_string())));
+                                chat.error = Some(format!("{}: {e:#}", translate("Could not load chat, retrying…")));
                                 wait = 10000;
                                 true
                             }
@@ -412,47 +415,33 @@ impl WatchPage {
 
     fn send_chat(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let text = text.trim().to_string();
-        if text.is_empty() {
-            return;
-        }
-        if !crate::api::auth::signed_in() {
+        if text.is_empty() { return; }
+        if !crate::api::auth::signed_in() && !crate::api::web::connected() {
             toast(cx, translate("Sign in to chat"));
             return;
         }
         let Some(w) = self.info.ready() else { return };
         let (channel, video) = (w.channel.id.clone(), w.id.clone());
         let Some(chat) = &mut self.chat else { return };
-        if chat.sending {
-            return;
-        }
-        let chat_token = chat.token.clone();
+        if chat.replay || chat.sending { return; }
         chat.sending = true;
         chat.input.update(cx, |st, cx| st.set_value("", window, cx));
         cx.spawn(async move |this, cx| {
             let t = text.clone();
-            let res = blocking(move || crate::api::auth::send_live_chat(&channel, &video, &t, chat_token.as_deref())).await;
+            let res = blocking(move || crate::api::auth::send_live_chat(&channel, &video, &t)).await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(chat) = &mut this.chat {
-                    chat.sending = false;
-                }
-                if let Err(e) = res {
-                    toast(cx, tf!("Message not sent: {0}", e));
-                }
+                if let Some(chat) = &mut this.chat { chat.sending = false; }
+                if let Err(e) = res { toast(cx, tf!("Message not sent: {0}", e)); }
                 cx.notify();
             });
-        })
-        .detach();
+        }).detach();
     }
 
     fn render_chat(&mut self, height: Option<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (live, replay_available) = self.info.ready()
-            .map(|w| (w.live_chat.is_some(), w.live_chat_replay.is_some()))
-            .unwrap_or_default();
+        let (live, replay_available) = self.info.ready().map(|w| (w.live_chat.is_some(), w.live_chat_replay.is_some())).unwrap_or_default();
         let p = pal(cx);
         let chat = self.chat.as_ref()?;
-        if !live && !replay_available && chat.error.is_none() {
-            return None;
-        }
+        if !live && !replay_available && chat.error.is_none() { return None; }
         let header = div()
             .flex()
             .items_center()
@@ -478,12 +467,9 @@ impl WatchPage {
                     }
                 }
             }))))
-            .when(replay_available, |d| d.child(chip("chat-replay", translate("Replay chat"), chat.replay, cx).on_click(cx.listener(|this, _, _, cx| {
-                let should_start = this.chat.as_ref().is_some_and(|chat| !chat.replay);
-                if should_start {
-                    if let Some(chat) = &mut this.chat { chat.replay = true; }
-                    this.start_chat(cx);
-                }
+            .when(replay_available, |d| d.child(chip("chat-replay", translate(if chat.replay { "Live chat" } else { "Replay chat" }), chat.replay, cx).on_click(cx.listener(|this, _, _, cx| {
+                if let Some(chat) = &mut this.chat { chat.replay = !chat.replay; }
+                this.start_chat(cx);
             }))))
             .child(
                 icon_button("chat-hide", if chat.hidden { "chevron-down" } else { "chevron-up" }, cx)
@@ -502,7 +488,7 @@ impl WatchPage {
             .border_1()
             .border_color(p.border)
             .overflow_hidden()
-            .when(!chat.hidden, |d| d.when_some(height, |d, h| d.h(h)))
+            .when(!chat.hidden, |d| d.when_some(height, |d, h| d.flex_none().h(h)))
             .child(header);
         if chat.hidden {
             return Some(panel.into_any_element());
@@ -550,9 +536,9 @@ impl WatchPage {
                                 .child(selectable_text(SharedString::from(format!("chat-a-{msg_key}")), m.author.clone()).text_color(name_color).font_weight(FontWeight::MEDIUM))
                                 .when(m.role == ChatRole::Moderator, |d| d.child(icon("wrench").size_3().text_color(name_color)))
                                 .when(m.verified, |d| d.child(icon("circle-check").size_3().text_color(p.text2)))
-                                .when_some(m.paid.clone(), |d, a| d.child(div().px_1p5().rounded_md().bg(rgb(0xe62117)).text_color(white()).text_xs().font_weight(FontWeight::BOLD).child(a)))
-                                .child(selectable_text(SharedString::from(format!("chat-m-{msg_key}")), m.text.clone()).text_color(p.text)),
-                        ),
+                                .when_some(m.paid.clone(), |d, a| d.child(div().px_1p5().rounded_md().bg(rgb(0xe62117)).text_color(white()).text_xs().font_weight(FontWeight::BOLD).child(a))),
+                        )
+                        .child(selectable_text(SharedString::from(format!("chat-m-{msg_key}")), m.text.clone()).text_color(p.text)),
                 );
             if m.paid.is_some() {
                 row = row.px_2().rounded_lg().bg(p.hover);
@@ -562,7 +548,7 @@ impl WatchPage {
         if let (Some(e), false) = (&chat.error, chat.messages.is_empty()) {
             list = list.child(div().py_2().text_xs().text_color(p.text3).child(translate(e).to_string()));
         }
-        let signed_in = crate::api::auth::signed_in();
+        let signed_in = crate::api::auth::signed_in() || crate::api::web::connected();
         let chat_placeholder = if chat.replay {
             "Chat replay is read-only"
         } else if crate::incognito::active() {
@@ -581,8 +567,8 @@ impl WatchPage {
             .py_2()
             .border_t_1()
             .border_color(p.border)
-            .child(div().flex_1().min_w_0().child(Input::new(&chat.input).disabled(!signed_in || chat.sending)))
-            .when(signed_in, |d| {
+            .child(div().flex_1().min_w_0().child(Input::new(&chat.input).disabled(!signed_in || chat.sending || chat.replay)))
+            .when(signed_in && !chat.replay, |d| {
                 d.child(icon_button("chat-send", "send", cx).on_click(cx.listener(|this, _, window, cx| {
                     if let Some(c) = &this.chat {
                         let t = c.input.read(cx).value().to_string();
@@ -590,7 +576,11 @@ impl WatchPage {
                     }
                 })))
             });
-        panel = panel.child(nested_scroll("chat-wrap", list)).when(live && !chat.replay, |d| d.child(input_row));
+        // Beside the player the panel is as tall as it, so the wrapper must take the room
+        // left between the header and the input (flex, shrinkable): as a plain block it
+        // grew to every message, the list never scrolled and pushed the input away (#529).
+        let wrap = nested_scroll("chat-wrap", list).when(height.is_some(), |d| d.flex().flex_col().flex_1().min_h_0());
+        panel = panel.child(wrap).when(live && !chat.replay, |d| d.child(input_row));
         Some(panel.into_any_element())
     }
 
