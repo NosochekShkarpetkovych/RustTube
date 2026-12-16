@@ -1304,26 +1304,11 @@ fn live_chat_tokens(renderer: &Value, is_live: bool) -> Option<(String, String)>
         renderer,
         &["reloadContinuationData", "invalidationContinuationData", "timedContinuationData"],
     )?.0;
-    let menu: Vec<String> = renderer
-        .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items.iter()
-                .filter_map(|item| {
-                    item.pointer("/continuation/reloadContinuationData/continuation")
-                        .or_else(|| item.pointer("/serviceEndpoint/continuationCommand/token"))
-                        .or_else(|| item.pointer("/continuation/continuationCommand/token"))
-                        .or_else(|| find(item, "continuationCommand").and_then(|c| c.get("token")))
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    match (menu.first(), menu.get(1)) {
-        (Some(top), Some(all)) => Some((top.clone(), all.clone())),
-        _ => Some((first.clone(), first.replacen("ggEMCAQY", "ggEMCAEY", 1))),
-    }
+    // Only the main token works on its own (the ones from the header menu make
+    // YouTube answer 4xx); "Top chat" and "All messages" differ by one flag
+    // inside it (field 1 = 4 for top, 1 for everything).
+    let all = first.replacen("ggEMCAQY", "ggEMCAEY", 1);
+    Some((first, all))
 }
 
 pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
