@@ -2989,13 +2989,231 @@ impl AppView {
         let hist: std::collections::HashSet<String> = self.history_suggestions.iter().cloned().collect();
         let sel = self.sel_suggestion;
         let maximized = window.is_maximized();
-        // a narrow window drops the extras first, so the search box and the window's own
-        // buttons always fit (they used to be pushed off the right edge)
         let width = window.viewport_size().width;
         let rem = window.rem_size();
         let bar_settings = store::settings_snapshot();
         let roomy = width >= rem * 62.5;
         let wide = width >= rem * 56.;
+        let edit_mode = bar_settings.toolbar_edit_mode;
+
+        let mut left_items: Vec<(String, bool, AnyElement)> = Vec::new();
+        left_items.push((
+            "menu".into(),
+            true,
+            icon_button("menu", "menu", cx).on_click(cx.listener(|this, _, window, cx| {
+                if this.menu_is_drawer(window) {
+                    this.drawer_open ^= true;
+                } else {
+                    let ui = cx.global_mut::<UiState>();
+                    ui.sidebar_open ^= true;
+                    store::kv_set("sidebar_open", &ui.sidebar_open.to_string());
+                }
+                cx.refresh_windows();
+            })).into_any_element(),
+        ));
+        left_items.push((
+            "back".into(),
+            bar_settings.show_back_button,
+            appear(
+                "back-wrap",
+                bar_settings.show_back_button,
+                icon_button("back", "arrow-left", cx)
+                    .when(!can_back, |d| d.opacity(0.35))
+                    .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+            ).into_any_element(),
+        ));
+        left_items.push((
+            "forward".into(),
+            bar_settings.show_forward_button,
+            appear(
+                "forward-wrap",
+                bar_settings.show_forward_button,
+                icon_button("forward", "arrow-right", cx)
+                    .when(!can_forward, |d| d.opacity(0.35))
+                    .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
+            ).into_any_element(),
+        ));
+        if roomy {
+            left_items.push((
+                "refresh".into(),
+                bar_settings.show_refresh_button,
+                appear(
+                    "refresh-wrap",
+                    bar_settings.show_refresh_button,
+                    icon_button("refresh", "rotate-cw", cx)
+                        .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
+                ).into_any_element(),
+            ));
+        }
+        if roomy {
+            left_items.push((
+                "new-tab".into(),
+                bar_settings.show_new_tab_button,
+                appear(
+                    "new-tab-wrap",
+                    bar_settings.show_new_tab_button,
+                    icon_button("new-tab", "plus", cx)
+                        .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                ).into_any_element(),
+            ));
+        }
+        left_items.push((
+            "logo".into(),
+            true,
+            div()
+                .id("logo")
+                .flex()
+                .items_center()
+                .ml_2()
+                .cursor_pointer()
+                .on_click(Self::open_route_click(Route::Home, cx))
+                .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
+                .child(if roomy || bar_settings.logo == "none" { crate::ui::brand_logo(px(36.), cx) } else { crate::ui::app_icon(px(32.)) })
+                .into_any_element(),
+        ));
+        left_items.sort_by_key(|(id, _, _)| {
+            bar_settings.toolbar_left_order.iter().position(|item| item == id).unwrap_or(bar_settings.toolbar_left_order.len())
+        });
+        let left_group = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(left_items.into_iter().map(|(id, visible, element)| {
+                if edit_mode && visible { toolbar_drag_item(id, element, cx) } else { element }
+            }));
+
+        let mut right_items: Vec<(String, bool, AnyElement)> = Vec::new();
+        right_items.push((
+            "download".into(),
+            bar_settings.show_download_button,
+            appear("download-wrap", bar_settings.show_download_button, self.render_dl_button(cx)).into_any_element(),
+        ));
+        right_items.push((
+            "settings".into(),
+            bar_settings.settings_in_topbar,
+            appear(
+                "settings-wrap",
+                bar_settings.settings_in_topbar,
+                icon_button("settings", "settings", cx)
+                    .on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
+            ).into_any_element(),
+        ));
+        right_items.push(("account".into(), true, self.account_button(!wide, cx).into_any_element()));
+        right_items.sort_by_key(|(id, _, _)| {
+            bar_settings.toolbar_right_order.iter().position(|item| item == id).unwrap_or(bar_settings.toolbar_right_order.len())
+        });
+        let right_group = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1()
+            .children(right_items.into_iter().map(|(id, visible, element)| {
+                if edit_mode && visible { toolbar_drag_item(id, element, cx) } else { element }
+            }));
+
+        let search = div()
+            .relative()
+            .flex()
+            .items_center()
+            .flex_1()
+            .flex_shrink(1.)
+            .min_w(px(160.))
+            .with_spring(
+                "search-field-max-width",
+                SpringAnimation::new(SpringConfig::new(900.0, 60.0, 1.0))
+                    .to(bar_settings.search_max_width.clamp(640, 1600) as f32),
+                |d, width| d.max_w(px(width.clamp(640.0, 1600.0))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .h_10()
+                    .items_center()
+                    .pl_4()
+                    .rounded_l_full()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(if p.dark { rgb(0x121212).into() } else { p.bg })
+                    .child(Input::new(&self.search).appearance(false).cleanable(true)),
+            )
+            .child(
+                div()
+                    .id("search-btn")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(64.))
+                    .h_10()
+                    .rounded_r_full()
+                    .border_1()
+                    .border_l_0()
+                    .border_color(p.border)
+                    .bg(p.chip)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.hover))
+                    .child(icon("search").text_color(p.text))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let q = this.search.read(cx).value().to_string();
+                        this.submit_search(q, window, cx);
+                    })),
+            )
+            .when(!suggestions.is_empty(), |d| {
+                d.child(
+                    deferred(
+                        div()
+                            .id("suggestions")
+                            .when(cfg!(target_os = "linux"), |d| d.occlude())
+                            .absolute()
+                            .top(px(44.))
+                            .left_0()
+                            .right(px(64.))
+                            .py_2()
+                            .rounded_xl()
+                            .bg(p.surface2)
+                            .border_1()
+                            .border_color(p.border)
+                            .shadow_lg()
+                            .children(suggestions.into_iter().enumerate().map(|(i, s)| {
+                                let is_hist = hist.contains(&s);
+                                let s2 = s.clone();
+                                let s3 = s.clone();
+                                div()
+                                    .id(SharedString::from(format!("sug-{i}")))
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .px_4()
+                                    .py_1p5()
+                                    .cursor_pointer()
+                                    .when(sel == Some(i), |d| d.bg(p.hover))
+                                    .hover(move |st| st.bg(p.hover))
+                                    .child(icon(if is_hist { "history" } else { "search" }).size_4().text_color(p.text2))
+                                    .child(div().flex_1().text_color(p.text).font_weight(FontWeight::MEDIUM).child(s))
+                                    .when(is_hist, |d| {
+                                        d.child(
+                                            div()
+                                                .id(SharedString::from(format!("sugx-{i}")))
+                                                .text_xs()
+                                                .text_color(p.link)
+                                                .child(t("Remove"))
+                                                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    store::search_history_remove(&s3);
+                                                    let q = this.search.read(cx).value().to_string();
+                                                    this.update_suggestions(q, cx);
+                                                })),
+                                        )
+                                    })
+                                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                                        this.submit_search(s2.clone(), window, cx);
+                                    }))
+                            })),
+                    )
+                    .with_priority(2),
+                )
+            });
+
         let bar = div()
             .id("topbar")
             .flex()
@@ -3005,177 +3223,13 @@ impl AppView {
             .when(cfg!(target_os = "macos"), |d| d.pl(px(78.)))
             .when(!cfg!(target_os = "macos"), |d| d.pl_4())
             .bg(p.bg)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon_button("menu", "menu", cx).on_click(cx.listener(|this, _, window, cx| {
-                        if this.menu_is_drawer(window) {
-                            this.drawer_open ^= true;
-                        } else {
-                            let ui = cx.global_mut::<UiState>();
-                            ui.sidebar_open ^= true;
-                            store::kv_set("sidebar_open", &ui.sidebar_open.to_string());
-                        }
-                        cx.refresh_windows();
-                    })))
-                    .child(appear(
-                        "back-wrap",
-                        bar_settings.show_back_button,
-                        icon_button("back", "arrow-left", cx)
-                            .when(!can_back, |d| d.opacity(0.35))
-                            .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
-                    ))
-                    .child(appear(
-                        "forward-wrap",
-                        bar_settings.show_forward_button,
-                        icon_button("forward", "arrow-right", cx)
-                            .when(!can_forward, |d| d.opacity(0.35))
-                            .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
-                    ))
-                    .when(roomy, |d| d.child(appear(
-                        "refresh-wrap",
-                        bar_settings.show_refresh_button,
-                        icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
-                    )))
-                    .when(roomy, |d| d.child(appear(
-                        "new-tab-wrap",
-                        bar_settings.show_new_tab_button,
-                        icon_button("new-tab", "plus", cx)
-                            .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
-                    )))
-                    .child(
-                        div()
-                            .id("logo")
-                            .flex()
-                            .items_center()
-                            .ml_2()
-                            .cursor_pointer()
-                            .on_click(Self::open_route_click(Route::Home, cx))
-                            .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
-                            .child(if roomy || store::settings_snapshot().logo == "none" { crate::ui::brand_logo(px(36.), cx) } else { crate::ui::app_icon(px(32.)) }),
-                    ),
-            )
-            // Native caption hit testing must leave the controls clickable.
+            .child(left_group)
             .child(drag_gap("drag-l").flex_none().w(px(16.)))
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    // YouTube-width search box that gives way on narrow windows
-                    .flex_1()
-                    .flex_shrink(1.)
-                    .min_w(px(160.))
-                    .max_w(px(640.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .h_10()
-                            .items_center()
-                            .pl_4()
-                            .rounded_l_full()
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(if p.dark { rgb(0x121212).into() } else { p.bg })
-                            .child(Input::new(&self.search).appearance(false).cleanable(true)),
-                    )
-                    .child(
-                        div()
-                            .id("search-btn")
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w(px(64.))
-                            .h_10()
-                            .rounded_r_full()
-                            .border_1()
-                            .border_l_0()
-                            .border_color(p.border)
-                            .bg(p.chip)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.hover))
-                            .child(icon("search").text_color(p.text))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let q = this.search.read(cx).value().to_string();
-                                this.submit_search(q, window, cx);
-                            })),
-                    )
-                    .when(!suggestions.is_empty(), |d| {
-                        d.child(
-                            deferred(
-                                div()
-                                    .id("suggestions")
-                                    .when(cfg!(target_os = "linux"), |d| d.occlude())
-                                    .absolute()
-                                    .top(px(44.))
-                                    .left_0()
-                                    .right(px(64.))
-                                    .py_2()
-                                    .rounded_xl()
-                                    .bg(p.surface2)
-                                    .border_1()
-                                    .border_color(p.border)
-                                    .shadow_lg()
-                                    .children(suggestions.into_iter().enumerate().map(|(i, s)| {
-                                        let is_hist = hist.contains(&s);
-                                        let s2 = s.clone();
-                                        let s3 = s.clone();
-                                        div()
-                                            .id(SharedString::from(format!("sug-{i}")))
-                                            .flex()
-                                            .items_center()
-                                            .gap_3()
-                                            .px_4()
-                                            .py_1p5()
-                                            .cursor_pointer()
-                                            .when(sel == Some(i), |d| d.bg(p.hover))
-                                            .hover(move |st| st.bg(p.hover))
-                                            .child(icon(if is_hist { "history" } else { "search" }).size_4().text_color(p.text2))
-                                            .child(div().flex_1().text_color(p.text).font_weight(FontWeight::MEDIUM).child(s))
-                                            .when(is_hist, |d| {
-                                                d.child(
-                                                    div()
-                                                        .id(SharedString::from(format!("sugx-{i}")))
-                                                        .text_xs()
-                                                        .text_color(p.link)
-                                                        .child(t("Remove"))
-                                                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                            cx.stop_propagation();
-                                                            store::search_history_remove(&s3);
-                                                            let q = this.search.read(cx).value().to_string();
-                                                            this.update_suggestions(q, cx);
-                                                        })),
-                                                )
-                                            })
-                                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                                                this.submit_search(s2.clone(), window, cx);
-                                            }))
-                                    })),
-                            )
-                            .with_priority(2),
-                        )
-                    }),
-            )
+            .child(search)
             .child(drag_gap("drag-r").flex_1().min_w(px(8.)))
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap_1()
-                    .child(appear("download-wrap", bar_settings.show_download_button, self.render_dl_button(cx)))
-                    .child(appear(
-                        "settings-wrap",
-                        bar_settings.settings_in_topbar,
-                        icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
-                    ))
-                    .child(self.account_button(!wide, cx))
-                    .child(drag_gap("drag-c").w_3())
-                    .when(!cfg!(target_os = "macos"), |d| d.child(window_controls(maximized, cx))),
-            );
+            .child(right_group)
+            .child(drag_gap("drag-c").w_3())
+            .when(!cfg!(target_os = "macos"), |d| d.child(window_controls(maximized, cx)));
         #[cfg(target_os = "linux")]
         let bar = super::topbar_drag::wrap(bar, self.search.clone(), window, cx);
         bar
@@ -3384,6 +3438,7 @@ impl AppView {
                 .flex_none()
                 .gap_1()
                 .w(px(COLLAPSED_SIDEBAR_WIDTH))
+                .h_full()
                 .px_1()
                 .pt_1()
                 .child(rail("r-home", "house", "Home", Route::Home, route == Route::Home, cx))
@@ -3393,7 +3448,7 @@ impl AppView {
                 .child(rail("r-dl", "download", "Downloads", Route::Downloads, route == Route::Downloads, cx))
                 .when(s.show_sidebar_settings_button, |d| d.child(rail("r-set", "settings", "Settings", Route::Settings, route == Route::Settings, cx)));
             return if s.drag_from_sidebar {
-                super::topbar_drag::wrap(rail, self.search.clone(), window, cx).into_any_element()
+                super::topbar_drag::wrap_sidebar(rail, self.search.clone(), window, cx).into_any_element()
             } else {
                 rail.into_any_element()
             };
@@ -3561,7 +3616,7 @@ impl AppView {
             }
         }
         if s.drag_from_sidebar {
-            super::topbar_drag::wrap(col, self.search.clone(), window, cx).into_any_element()
+            super::topbar_drag::wrap_sidebar(col, self.search.clone(), window, cx).into_any_element()
         } else {
             col.into_any_element()
         }
@@ -4536,6 +4591,66 @@ pub fn restore_window(window: &mut Window) {
             }
         }
     }
+}
+
+struct ToolbarDragPreview {
+    label: String,
+}
+
+impl Render for ToolbarDragPreview {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .bg(rgb(0x303030))
+            .text_sm()
+            .text_color(white())
+            .child(self.label.clone())
+    }
+}
+
+fn toolbar_drag_item(id: String, element: AnyElement, cx: &App) -> AnyElement {
+    let p = pal(cx);
+    let target = id.clone();
+    div()
+        .id(SharedString::from(format!("toolbar-item-{id}")))
+        .flex_none()
+        .rounded_md()
+        .border_1()
+        .border_color(p.accent)
+        .cursor_pointer()
+        .child(element)
+        .on_drag(id, |value, _offset, _window, cx| {
+            cx.new(|_| ToolbarDragPreview { label: value.clone() })
+        })
+        .on_drop(move |dragged: &String, _window, cx| {
+            reorder_toolbar_item(dragged, &target, cx);
+        })
+        .into_any_element()
+}
+
+fn reorder_toolbar_item(dragged: &str, target: &str, cx: &mut App) {
+    if dragged == target {
+        return;
+    }
+    store::update_settings(|s| {
+        let item = if let Some(index) = s.toolbar_left_order.iter().position(|id| id == dragged) {
+            s.toolbar_left_order.remove(index)
+        } else if let Some(index) = s.toolbar_right_order.iter().position(|id| id == dragged) {
+            s.toolbar_right_order.remove(index)
+        } else {
+            return;
+        };
+        if let Some(index) = s.toolbar_left_order.iter().position(|id| id == target) {
+            s.toolbar_left_order.insert(index, item);
+        } else if let Some(index) = s.toolbar_right_order.iter().position(|id| id == target) {
+            s.toolbar_right_order.insert(index, item);
+        } else {
+            s.toolbar_left_order.push(item);
+        }
+    });
+    cx.refresh_windows();
 }
 
 /// Empty top-bar space that moves the window (with snap and double-click maximize).

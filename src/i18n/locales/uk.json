@@ -1029,11 +1029,20 @@
   "Every message as it arrives, nothing filtered": "Усі повідомлення в міру надходження, без фільтрів",
   "Reconnect YouTube history": "Під’єднати історію YouTube знову",
   "Open Settings": "Відкрити налаштування",
-  "Show playback speed in the player bar": "Показувати швидкість відтворення на панелі плеєра",
-  "Adds a copy of the speed menu; hover and use the mouse wheel to change speed": "Додає копію меню швидкості; наведіть курсор і прокручуйте колесо миші, щоб змінити швидкість",
+  "Show playback speed button in the bottom player bar": "Показувати кнопку швидкості відтворення в нижній панелі плеєра",
+  "Click it to choose a speed or use the mouse wheel to adjust it": "Натисніть, щоб вибрати швидкість, або прокручуйте колесо миші, щоб її змінити",
   "Click to choose speed; use the wheel to change it": "Натисніть, щоб вибрати швидкість, або прокручуйте колесо миші, щоб її змінити",
   "YouTube-like": "У стилі YouTube",
   "High contrast": "Висока контрастність",
   "Classic yellow": "Класичні жовті",
-  "Minimal (no background)": "Мінімалістичні (без тла)"
+  "Minimal (no background)": "Мінімалістичні (без тла)",
+   "Maximum search field width": "Максимальна ширина поля пошуку",
+   "The field grows into available space up to this limit": "Поле розширюється в межах доступного простору, але не перевищує це значення",
+   "Caption style presets": "Пресети оформлення субтитрів",
+   "Edit top bar layout": "Редагувати верхню панель",
+   "Top bar controls": "Кнопки верхньої панелі",
+   "Could not load chat, retrying…": "Не вдалося завантажити чат, повторна спроба…",
+   "Live chat token is unavailable": "Маркер прямого чату недоступний",
+   "Chat replay token is unavailable": "Маркер повтору чату недоступний",
+   "When enabled, drag top-bar controls onto one another to reorder them. Short clicks still work; turn it off when finished.": "Коли ввімкнено, перетягуйте кнопки верхньої панелі одна на одну, щоб змінити їхній порядок. Короткі натискання й далі працюють; після завершення вимкніть режим."
 }

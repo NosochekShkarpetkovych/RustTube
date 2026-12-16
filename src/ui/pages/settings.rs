@@ -1044,6 +1044,29 @@ impl SettingsPage {
                 switch("drag-sidebar", s.drag_from_sidebar, |s, v| s.drag_from_sidebar = v, cx),
                 cx,
             ))
+            .child(row(
+                "Search field width (5 presets)",
+                "The field expands to the selected maximum, but never beyond the space available in the top bar",
+                self.choice("search-width", &[(640u32, "Compact · 640 px"), (880, "Small · 880 px"), (1120, "Medium · 1120 px"), (1360, "Large · 1360 px"), (1600, "Maximum · 1600 px")], s.search_max_width, |s, v| s.search_max_width = v, cx),
+                cx,
+            ))
+            .child(row(
+                "Edit top bar layout",
+                "When enabled, drag top-bar controls onto one another to reorder them. Short clicks still work; turn it off when finished.",
+                switch("toolbar-edit-mode", s.toolbar_edit_mode, |s, v| s.toolbar_edit_mode = v, cx),
+                cx,
+            ))
+            .child(
+                card(cx)
+                    .child(div().pb_2().text_sm().font_weight(FontWeight::SEMIBOLD).child(t("Top bar controls").to_string()))
+                    .child(row("Show Back button in the top bar", "", switch("sback", s.show_back_button, |s, v| s.show_back_button = v, cx), cx))
+                    .child(row("Show Forward button in the top bar", "", switch("sfwd", s.show_forward_button, |s, v| s.show_forward_button = v, cx), cx))
+                    .child(row("Show Refresh button in the top bar", "", switch("srefresh", s.show_refresh_button, |s, v| s.show_refresh_button = v, cx), cx))
+                    .child(row("Show the “+” (new tab) button in the top bar", "", switch("snt", s.show_new_tab_button, |s, v| s.show_new_tab_button = v, cx), cx))
+                    .child(row("Show Downloads button in the top bar", "", switch("sdl", s.show_download_button, |s, v| s.show_download_button = v, cx), cx))
+                    .child(row("Settings button in the top bar", "", switch("sit", s.settings_in_topbar, |s, v| s.settings_in_topbar = v, cx), cx))
+                    .child(row("Settings entry in the left sidebar", "Keep this on if you also hide the top-bar settings button", switch("sside", s.show_sidebar_settings_button, |s, v| s.show_sidebar_settings_button = v, cx), cx))
+            )
             .when(cfg!(windows), |card| card.child(row(
                 "Minimize to tray",
                 "Keep ShkarpetTube open in the Windows notification area when you minimize or close it",
@@ -1096,11 +1119,11 @@ impl SettingsPage {
             ))
             .child(row("Preferred codec", "", self.choice("codec", &[("vp9".to_string(), "VP9"), ("av1".to_string(), "AV1"), ("h264".to_string(), "H.264")], s.codec_pref.clone(), |s, v| s.codec_pref = v, cx), cx))
             .child(row("Default speed", "", self.choice("speed", &[(0.75f64, "0.75x"), (1.0, "1x"), (1.25, "1.25x"), (1.5, "1.5x"), (1.75, "1.75x"), (2.0, "2x")], s.default_speed, |s, v| s.default_speed = v, cx), cx))
+            .child(row("Show playback speed button in the bottom player bar", "Click it to choose a speed or use the mouse wheel to adjust it", switch("show-speed-button", s.show_speed_button, |s, v| s.show_speed_button = v, cx), cx))
             .child(row("Remember speed across videos", "", switch("rspeed", s.remember_speed, |s, v| s.remember_speed = v, cx), cx))
             .child(row("Remember speed per channel", "", switch("rsp", s.remember_speed_per_channel, |s, v| s.remember_speed_per_channel = v, cx), cx))
             .child(row("Autoplay next video", "", switch("autoplay", s.autoplay_next, |s, v| s.autoplay_next = v, cx), cx))
             .child(row("Show autoplay button in the player", "Hides only the control; it does not turn autoplay off", switch("show-player-autoplay", s.show_player_autoplay_button, |s, v| s.show_player_autoplay_button = v, cx), cx))
-            .child(row("Show playback speed in the player bar", "Adds a copy of the speed menu; hover and use the mouse wheel to change speed", switch("show-speed-button", s.show_speed_button, |s, v| s.show_speed_button = v, cx), cx))
             .child(row("Show autoplay button above related videos", "Hides only the control; it does not turn autoplay off", switch("show-feed-autoplay", s.show_feed_autoplay_button, |s, v| s.show_feed_autoplay_button = v, cx), cx))
             .child(row("Resume where you left off", "", switch("resume", s.resume_playback, |s, v| s.resume_playback = v, cx), cx))
             .child(row("Loop videos by default", "", switch("loop", s.loop_video, |s, v| s.loop_video = v, cx), cx))
@@ -1119,6 +1142,28 @@ impl SettingsPage {
             ))
             .child(row("Hardware decoding", "Takes effect after restart", switch("hw", s.hwdec, |s, v| s.hwdec = v, cx), cx))
             .child(row("Captions on by default", "", switch("cc", s.captions_enabled, |s, v| s.captions_enabled = v, cx), cx))
+            .child(
+                div().flex().flex_col().gap_2().py_2()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(t("Caption style presets").to_string()))
+                    .child(div().flex().flex_wrap().gap_2()
+                        .child(pill("cap-preset-youtube", Some("captions"), "YouTube-like", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 0));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                        .child(pill("cap-preset-contrast", Some("contrast"), "High contrast", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 1));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                        .child(pill("cap-preset-yellow", Some("sun"), "Classic yellow", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 2));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                        .child(pill("cap-preset-minimal", Some("type"), "Minimal (no background)", cx).on_click(cx.listener(|_, _, _, cx| {
+                            store::update_settings(|s| crate::player::view::apply_caption_preset(s, 3));
+                            crate::player::controller::player(cx).update(cx, |p, cx| { p.restyle_captions(); cx.notify(); });
+                        })))
+                    )
+            )
             .child(row("Caption language", "Preferred subtitle track", self.dropdown("dd-cap", crate::locale::CAPTION_LANGUAGES, s.captions_lang.clone(), |s, v| s.captions_lang = v, cx), cx))
             .child(row("Caption size", "", self.choice("capsize", CAPTION_SIZES, s.caption_size, |s, v| s.caption_size = v, cx), cx))
             .child(row(
@@ -1397,14 +1442,7 @@ impl SettingsPage {
                     .child(row("Hide channel avatars", "", switch("ha", s.hide_channel_avatars, |s, v| s.hide_channel_avatars = v, cx), cx))
                     .child(row("Hide chapters", "", switch("hch", s.hide_chapters, |s, v| s.hide_chapters = v, cx), cx))
                     .child(row("Hide Explore / trending", "", switch("he", s.hide_explore, |s, v| s.hide_explore = v, cx), cx))
-                    .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx))
-                    .child(row("Show Back button in the top bar", "", switch("sback", s.show_back_button, |s, v| s.show_back_button = v, cx), cx))
-                    .child(row("Show Forward button in the top bar", "", switch("sfwd", s.show_forward_button, |s, v| s.show_forward_button = v, cx), cx))
-                    .child(row("Show Refresh button in the top bar", "", switch("srefresh", s.show_refresh_button, |s, v| s.show_refresh_button = v, cx), cx))
-                    .child(row("Show the “+” (new tab) button in the top bar", "", switch("snt", s.show_new_tab_button, |s, v| s.show_new_tab_button = v, cx), cx))
-                    .child(row("Show Downloads button in the top bar", "", switch("sdl", s.show_download_button, |s, v| s.show_download_button = v, cx), cx))
-                    .child(row("Settings button in the top bar", "", switch("sit", s.settings_in_topbar, |s, v| s.settings_in_topbar = v, cx), cx))
-                    .child(row("Settings entry in the left sidebar", "Keep this on if you also hide the top-bar settings button", switch("sside", s.show_sidebar_settings_button, |s, v| s.show_sidebar_settings_button = v, cx), cx)),
+                    .child(row("Hide watched videos in feeds", "", switch("hw2", s.hide_watched_in_feed, |s, v| s.hide_watched_in_feed = v, cx), cx)),
             )
             .child({
                 let (ok, failed) = crate::stopru::counts();

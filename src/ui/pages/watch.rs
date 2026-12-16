@@ -243,12 +243,19 @@ impl WatchPage {
         let offset_ms = (self.player.read(cx).time.max(0.0) * 1000.0) as u64;
         let Some(chat) = &mut self.chat else { return };
         let replay = chat.replay;
-        let mut token = if replay {
-            let Some(token) = replay_token else { return };
-            token
+        let token = if replay {
+            replay_token
         } else {
-            let Some((top, all)) = live_tokens else { return };
-            if chat.top { top } else { all }
+            live_tokens.map(|(top, all)| if chat.top { top } else { all })
+        };
+        let Some(mut token) = token else {
+            chat.error = Some(if replay {
+                "Chat replay token is unavailable"
+            } else {
+                "Live chat token is unavailable"
+            }.into());
+            cx.notify();
+            return;
         };
         chat.generation += 1;
         chat.messages.clear();
@@ -305,8 +312,7 @@ impl WatchPage {
                                 }
                             }
                             Err(e) => {
-                                let _ = e;
-                                chat.error = Some("Could not load chat, retrying…".into());
+                                chat.error = Some(format!("{}: {}", translate("Could not load chat, retrying…"), crate::ui::friendly_error(&e.to_string())));
                                 wait = 10000;
                                 true
                             }
@@ -367,7 +373,7 @@ impl WatchPage {
             .unwrap_or_default();
         let p = pal(cx);
         let chat = self.chat.as_ref()?;
-        if !live && !replay_available {
+        if !live && !replay_available && chat.error.is_none() {
             return None;
         }
         let header = div()
@@ -430,6 +436,8 @@ impl WatchPage {
             .when(height.is_none(), |d| d.h(px(440.)))
             .overflow_y_scroll()
             .track_scroll(&chat.scroll)
+            // Keep wheel events inside the replay list instead of letting the page/player parent consume them.
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_1()
@@ -589,6 +597,13 @@ impl WatchPage {
                         });
                         let comments_token = w.comments_token.clone();
                         let has_chat = w.live_chat.is_some() || w.live_chat_replay.is_some();
+                        // Recorded videos often expose only the replay token. Start that mode
+                        // immediately instead of trying the live-chat endpoint with no token.
+                        if w.live_chat.is_none() && w.live_chat_replay.is_some() {
+                            if let Some(chat) = &mut this.chat {
+                                chat.replay = true;
+                            }
+                        }
                         if let (Some(pid), Some(list)) = (this.playlist_id.clone(), w.playlist.as_ref()) {
                             crate::ui::music::note_playlist_title(&pid, &list.title, cx);
                         }
@@ -2238,7 +2253,7 @@ impl Render for WatchPage {
             }
         }
         if ui.fullscreen {
-            let has_chat = self.chat.is_some() && self.info.ready().is_some_and(|w| w.live_chat.is_some() || w.live_chat_replay.is_some());
+            let has_chat = self.chat.is_some() && (self.info.ready().is_some_and(|w| w.live_chat.is_some() || w.live_chat_replay.is_some()) || self.chat.as_ref().is_some_and(|c| c.error.is_some()));
             if !has_chat {
                 return div().size_full().bg(black()).child(crate::ui::slot::player_slot(cx)).into_any_element();
             }
