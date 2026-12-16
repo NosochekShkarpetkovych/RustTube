@@ -1299,16 +1299,31 @@ fn live_chat_tokens(renderer: &Value, is_live: bool) -> Option<(String, String)>
     if live_chat_is_replay(renderer, is_live) {
         return None;
     }
-    // Start with the continuation embedded in the conversationBar renderer.
-    // YouTube's viewSelector submenu continuations are not valid initial
-    // get_live_chat tokens and can be rejected with HTTP 400. The first
-    // get_live_chat response supplies the continuation used for subsequent
-    // polling (including the unfiltered chat stream).
+    // YouTube has used reload, invalidation and timed continuation variants.
     let first = chat_continuation(
         renderer,
         &["reloadContinuationData", "invalidationContinuationData", "timedContinuationData"],
     )?.0;
-    Some((first.clone(), first))
+    let menu: Vec<String> = renderer
+        .pointer("/header/liveChatHeaderRenderer/viewSelector/sortFilterSubMenuRenderer/subMenuItems")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter()
+                .filter_map(|item| {
+                    item.pointer("/continuation/reloadContinuationData/continuation")
+                        .or_else(|| item.pointer("/serviceEndpoint/continuationCommand/token"))
+                        .or_else(|| item.pointer("/continuation/continuationCommand/token"))
+                        .or_else(|| find(item, "continuationCommand").and_then(|c| c.get("token")))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    match (menu.first(), menu.get(1)) {
+        (Some(top), Some(all)) => Some((top.clone(), all.clone())),
+        _ => Some((first.clone(), first.replacen("ggEMCAQY", "ggEMCAEY", 1))),
+    }
 }
 
 pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
@@ -2277,23 +2292,6 @@ pub fn live_chat(token: &str) -> Result<ChatBatch> {
 #[cfg(test)]
 mod live_chat_parse_tests {
     use super::*;
-
-    #[test]
-    fn live_chat_uses_renderer_continuation_not_view_selector_tokens() {
-        let renderer = json!({
-            "continuations": [{ "reloadContinuationData": { "continuation": "initial-valid-token" } }],
-            "header": { "liveChatHeaderRenderer": {
-                "viewSelector": { "sortFilterSubMenuRenderer": { "subMenuItems": [
-                    { "continuation": { "reloadContinuationData": { "continuation": "menu-top-invalid" } } },
-                    { "continuation": { "reloadContinuationData": { "continuation": "menu-all-invalid" } } }
-                ] } }
-            } }
-        });
-        assert_eq!(
-            live_chat_tokens(&renderer, true),
-            Some(("initial-valid-token".into(), "initial-valid-token".into()))
-        );
-    }
 
     #[test]
     fn live_stream_tokens_split_top_chat_and_all_messages() {
