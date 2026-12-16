@@ -208,7 +208,7 @@ impl WatchPage {
     fn make_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let placeholder = if crate::incognito::active() {
             "Turn off Incognito to chat"
-        } else if crate::api::auth::signed_in() {
+        } else if crate::api::auth::signed_in() || crate::api::web::connected() {
             "Chat…"
         } else {
             "Sign in to chat"
@@ -562,7 +562,7 @@ impl WatchPage {
         if let (Some(e), false) = (&chat.error, chat.messages.is_empty()) {
             list = list.child(div().py_2().text_xs().text_color(p.text3).child(translate(e).to_string()));
         }
-        let signed_in = crate::api::auth::signed_in();
+        let signed_in = crate::api::auth::signed_in() || crate::api::web::connected();
         let chat_placeholder = if chat.replay {
             "Chat replay is read-only"
         } else if crate::incognito::active() {
@@ -581,8 +581,8 @@ impl WatchPage {
             .py_2()
             .border_t_1()
             .border_color(p.border)
-            .child(div().flex_1().min_w_0().child(Input::new(&chat.input).disabled(!signed_in || chat.sending)))
-            .when(signed_in, |d| {
+            .child(div().flex_1().min_w_0().child(Input::new(&chat.input).disabled(!signed_in || chat.sending || chat.replay)))
+            .when(signed_in && !chat.replay, |d| {
                 d.child(icon_button("chat-send", "send", cx).on_click(cx.listener(|this, _, window, cx| {
                     if let Some(c) = &this.chat {
                         let t = c.input.read(cx).value().to_string();
@@ -590,7 +590,8 @@ impl WatchPage {
                     }
                 })))
             });
-        panel = panel.child(nested_scroll("chat-wrap", list)).when(live && !chat.replay, |d| d.child(input_row));
+        let wrap = nested_scroll("chat-wrap", list).when(height.is_some(), |d| d.flex().flex_col().flex_1().min_h_0());
+        panel = panel.child(wrap).when(live && !chat.replay, |d| d.child(input_row));
         Some(panel.into_any_element())
     }
 
