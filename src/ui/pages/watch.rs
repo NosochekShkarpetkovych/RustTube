@@ -269,6 +269,10 @@ impl WatchPage {
         cx.spawn(async move |this, cx| {
             let mut last_offset_ms = offset_ms;
             let mut last_checked_at = std::time::Instant::now();
+            // YouTube replay responses may contain several messages scheduled at
+            // different points on the recording's timeline. Keep them queued until
+            // the player reaches each message's timestamp.
+            let mut replay_pending: Vec<ChatMessage> = Vec::new();
             loop {
                 let (current_offset_ms, speed, paused) = this
                     .update(cx, |this, cx| {
@@ -276,6 +280,32 @@ impl WatchPage {
                         ((p.time.max(0.0) * 1000.0) as u64, p.speed.max(0.1), p.paused)
                     })
                     .unwrap_or((offset_ms, 1.0, false));
+                if replay && !replay_pending.is_empty() {
+                    let mut due = Vec::new();
+                    replay_pending.retain(|message| {
+                        if message.video_offset_ms.map_or(true, |at| at <= current_offset_ms) {
+                            due.push(message.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    if !due.is_empty() {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(chat) = &mut this.chat {
+                                if chat.generation == generation {
+                                    chat.messages.extend(due);
+                                    if chat.messages.len() > CHAT_KEEP {
+                                        let cut = chat.messages.len() - CHAT_KEEP;
+                                        chat.messages.drain(..cut);
+                                    }
+                                    chat.scroll.scroll_to_bottom();
+                                }
+                            }
+                            cx.notify();
+                        });
+                    }
+                }
                 if replay {
                     let elapsed_ms = last_checked_at.elapsed().as_millis() as f64;
                     let expected_delta = if paused { 0.0 } else { elapsed_ms * speed };
@@ -311,6 +341,11 @@ impl WatchPage {
                 let res = blocking(move || {
                     if replay { innertube::live_chat_replay(&t, current_offset_ms) } else { innertube::live_chat(&t) }
                 }).await;
+                if replay {
+                    if let Ok(batch) = &mut res {
+                        replay_pending.extend(batch.messages.drain(..));
+                    }
+                }
                 let mut wait = 5000;
                 let keep_going = this
                     .update(cx, |this, cx| {
