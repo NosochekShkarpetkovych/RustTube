@@ -296,6 +296,15 @@ impl WatchPage {
                         });
                     }
                 }
+                // A replay continuation is tied to the video timeline. Do not
+                // consume it while paused: doing so advances chat independently of
+                // playback and makes the replay run ahead of the video.
+                if replay && paused {
+                    last_offset_ms = current_offset_ms;
+                    last_checked_at = std::time::Instant::now();
+                    cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+                    continue;
+                }
                 last_offset_ms = current_offset_ms;
                 last_checked_at = std::time::Instant::now();
                 let t = token.clone();
@@ -467,8 +476,6 @@ impl WatchPage {
             .when(height.is_none(), |d| d.h(px(440.)))
             .overflow_y_scroll()
             .track_scroll(&chat.scroll)
-            // Keep wheel events inside the replay list instead of letting the page/player parent consume them.
-            .on_scroll(|_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .gap_1()
@@ -506,9 +513,9 @@ impl WatchPage {
                                 .child(selectable_text(SharedString::from(format!("chat-a-{msg_key}")), m.author.clone()).text_color(name_color).font_weight(FontWeight::MEDIUM))
                                 .when(m.role == ChatRole::Moderator, |d| d.child(icon("wrench").size_3().text_color(name_color)))
                                 .when(m.verified, |d| d.child(icon("circle-check").size_3().text_color(p.text2)))
-                                .when_some(m.paid.clone(), |d, a| d.child(div().px_1p5().rounded_md().bg(rgb(0xe62117)).text_color(white()).text_xs().font_weight(FontWeight::BOLD).child(a))),
-                        )
-                        .child(selectable_text(SharedString::from(format!("chat-m-{msg_key}")), m.text.clone()).text_color(p.text)),
+                                .when_some(m.paid.clone(), |d, a| d.child(div().px_1p5().rounded_md().bg(rgb(0xe62117)).text_color(white()).text_xs().font_weight(FontWeight::BOLD).child(a)))
+                                .child(selectable_text(SharedString::from(format!("chat-m-{msg_key}")), m.text.clone()).text_color(p.text)),
+                        ),
                 );
             if m.paid.is_some() {
                 row = row.px_2().rounded_lg().bg(p.hover);

@@ -3118,12 +3118,10 @@ impl AppView {
             .flex_1()
             .flex_shrink(1.)
             .min_w(px(160.))
-            .with_spring(
-                "search-field-max-width",
-                SpringAnimation::new(SpringConfig::new(900.0, 60.0, 1.0))
-                    .to(bar_settings.search_max_width.clamp(640, 1600) as f32),
-                |d, width| d.max_w(px(width.clamp(640.0, 1600.0))),
-            )
+            // Apply the selected width directly. The spring wrapper kept the
+            // first max-width target alive after settings changed, so the control
+            // appeared to ignore the five width presets.
+            .max_w(px(bar_settings.search_max_width.clamp(640, 1600) as f32))
             .child(
                 div()
                     .flex()
