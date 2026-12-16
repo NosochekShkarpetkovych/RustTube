@@ -860,6 +860,30 @@ pub(crate) fn account_playlist_contains(session: &Arc<()>, playlist_id: &str, vi
     }
 }
 
+fn built_chat_params(channel_id: &str, video_id: &str) -> String {
+    fn field(out: &mut Vec<u8>, tag: u8, bytes: &[u8]) {
+        out.push(tag);
+        let mut n = bytes.len();
+        while n >= 0x80 {
+            out.push((n as u8 & 0x7f) | 0x80);
+            n >>= 7;
+        }
+        out.push(n as u8);
+        out.extend_from_slice(bytes);
+    }
+    use base64::Engine;
+    let mut ids = Vec::new();
+    field(&mut ids, 0x0a, channel_id.as_bytes());
+    field(&mut ids, 0x12, video_id.as_bytes());
+    let mut inner = Vec::new();
+    field(&mut inner, 0x2a, &ids);
+    let mut buf = Vec::new();
+    field(&mut buf, 0x0a, &inner);
+    buf.extend_from_slice(&[0x10, 0x01, 0x18, 0x04]);
+    let b64 = base64::engine::general_purpose::STANDARD;
+    b64.encode(crate::api::http::urlencode(&b64.encode(&buf)))
+}
+
 /// The send params youtube.com itself gets for this account: in the watch page's
 /// chat, or else in the chat's first poll.
 fn web_chat_params(video_id: &str) -> Option<String> {
