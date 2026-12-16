@@ -2393,7 +2393,7 @@ mod live_chat_parse_tests {
     fn replay_chat_parses_nested_actions_and_replay_continuation() {
         let response = json!({
             "continuationContents": { "liveChatContinuation": {
-                "actions": [{ "replayChatItemAction": { "actions": [
+                "actions": [{ "replayChatItemAction": { "videoOffsetTimeMsec": "12500", "actions": [
                     { "addChatItemAction": { "item": { "liveChatTextMessageRenderer": {
                         "id": "r1",
                         "authorName": { "simpleText": "Viewer" },
@@ -2412,6 +2412,7 @@ mod live_chat_parse_tests {
         let batch = parse_live_chat_replay_response(&response).unwrap();
         assert_eq!(batch.messages.len(), 1);
         assert_eq!(batch.messages[0].text, "hello from the replay");
+        assert_eq!(batch.messages[0].video_offset_ms, Some(12_500));
         assert_eq!(batch.next.as_deref(), Some("replay-next"));
         assert_eq!(batch.timeout_ms, 1200);
     }
